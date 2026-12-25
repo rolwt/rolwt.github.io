@@ -48,3 +48,8 @@ nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 0 3px 0 var(--c
 .note { font-size: 0.75em; font-style: italic; margin: 0.2em 0; }
 [hidden] { display: none !important; }
 #panel { max-height: 40vh; overflow-y: auto; }
+.team { display: block; margin: 8px 0; padding: 8px 12px; border: 2px solid var(--chord); border-radius: 12px; color: inherit; text-decoration: none; }
+.teamtext { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.team .teamtext { max-height: 9em; overflow: hidden; }
+textarea.short { min-height: 30vh; }
+input#who { width: 100%; padding: 0 12px; border: 1px solid var(--line); background: var(--bg); }

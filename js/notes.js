@@ -24,3 +24,26 @@ export function createNotes(storage) {
     },
   };
 }
+
+// Team notes: a copy of what the script sent, plus what this phone has typed but not posted.
+export function createTeam(storage) {
+  const read = (key, fallback) => { try { return JSON.parse(storage.getItem(key)) ?? fallback; } catch { return fallback; } };
+  const write = (key, value) => { try { storage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
+  const shown = () => read("team:notes", []).filter((n) => n.text.trim()).sort((a, b) => a.date.localeCompare(b.date));
+  const draft = (date) => read("team:draft:" + date, null);
+  return {
+    draft,
+    get: (date) => read("team:notes", []).find((n) => n.date === date),
+    replace: (notes) => write("team:notes", notes),
+    next: (today) => shown().find((n) => n.date >= today),
+    list(today) {
+      const dates = new Set(shown().map((n) => n.date));
+      for (let i = 0; i < storage.length; i++) if (storage.key(i).startsWith("team:draft:")) dates.add(storage.key(i).slice(11));
+      const all = [...dates].sort().map((date) => ({ date, draft: draft(date) }));
+      return { upcoming: all.filter((e) => e.date >= today), past: all.filter((e) => e.date < today).reverse() };
+    },
+    saveDraft: (date, value) => write("team:draft:" + date, value),
+    removeDraft: (date) => storage.removeItem("team:draft:" + date),
+    clear: () => storage.removeItem("team:notes"),
+  };
+}

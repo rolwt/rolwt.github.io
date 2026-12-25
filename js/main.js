@@ -1,7 +1,7 @@
 import { SCRIPT_URL } from "../config.js";
 import { parseSong } from "./parse-song.js";
 import { renderSong, escapeHtml as esc, matches } from "./render-song.js";
-import { createNotes, localDate } from "./notes.js";
+import { createNotes, createTeam, localDate } from "./notes.js";
 import { openSongsDb } from "./songs-db.js";
 import { syncSongs, postToScript } from "./sync.js";
 import { createWakeLock } from "./wake-lock.js";
@@ -15,6 +15,8 @@ const prefs = {
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
 const notes = createNotes(localStorage);
+const team = createTeam(localStorage);
+let posted = 0; // an update that began before a post must not put the older notes back
 const unsaved = new Map();
 const dbReady = openSongsDb();
 let syncing = null, query = "", openNote = null, openSong = null;
@@ -58,15 +60,18 @@ const state = () => { try { return JSON.parse(prefs.get("lastSync", "{}")); } ca
 function update(code = prefs.get("code"), onProgress = () => {}) {
   if (!code) return Promise.resolve(null);
   syncing ??= (async () => {
+    const before = posted;
     const result = await syncSongs({
       post: (body) => postToScript(SCRIPT_URL, body), db: await dbReady, code,
       onProgress: (done, total) => { onProgress(done, total); const s = document.getElementById("status"); if (s) s.textContent = `${done} of ${total} songs`; },
     });
     const last = state();
-    if (result.status === "ok") prefs.set("lastSync", JSON.stringify({ ...result, at: Date.now() }));
+    const { notes: shared, ...rest } = result;
+    if (Array.isArray(shared) && before === posted && prefs.get("code")) team.replace(shared);
+    if (result.status === "ok") prefs.set("lastSync", JSON.stringify({ ...rest, at: Date.now() }));
     else prefs.set("lastSync", JSON.stringify({ ...last, status: result.status }));
     return result;
-  })().finally(() => { syncing = null; if (prefs.get("code") && route()[0] === "songs") showSongs(); });
+  })().finally(() => { syncing = null; if (!prefs.get("code")) return; if (route()[0] === "songs") showSongs(); if (route()[0] === "notes") showTeamList(); });
   return syncing;
 }
 
@@ -130,6 +135,7 @@ async function showSongs() {
   const typing = document.activeElement?.id === "search";
   screen(`<header><div class="bar"><h1>Songs</h1><button type="button" id="update">${syncing ? "Updating…" : "Update"}</button>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" value="${esc(query)}"></header>
+    ${nextTeamNote()}
     ${problems.map((p) => `<p class="warn">${p}</p>`).join("")}
     <ul class="list" id="list"></ul>
     <p class="small" id="status" role="status">${last.at ? "Updated " + niceTime(last.at) : ""}</p>
@@ -146,11 +152,13 @@ async function showSongs() {
   on("update", "click", (e) => { e.target.textContent = "Updating…"; update(); newVersion(); });
   on("newcode", "click", () => { localStorage.removeItem("code"); showSetup(); });
   on("signout", "click", async () => {
-    if (!confirm("Sign out? Songs are removed from this phone. Your notes are kept.")) return;
+    if (!confirm("Sign out? Songs and team notes are removed from this phone. Your own notes are kept.")) return;
     await syncing; // an update still running would put songs back
     await (await dbReady).clear();
     localStorage.removeItem("code");
     localStorage.removeItem("lastSync");
+    localStorage.removeItem("name");
+    team.clear();
     showSetup();
   });
 }
@@ -248,22 +256,99 @@ main.addEventListener("click", (e) => {
   if (scrolled && top) main.querySelector(`#song section[data-i="${top.dataset.i}"]`)?.scrollIntoView();
 });
 
+const byline = (n) => `Created by ${n.createdBy}, ${niceTime(Date.parse(n.createdAt))}` + (n.revisedBy ? ` · Revised by ${n.revisedBy}, ${niceTime(Date.parse(n.revisedAt))}` : "");
+
+function nextTeamNote() {
+  const n = team.next(localDate(new Date()));
+  return n ? `<a class="team" href="#/note-team/${n.date}"><strong>Team note · ${esc(niceDate(n.date))}</strong><span class="teamtext">${esc(n.text)}</span><span class="small">${esc(byline(n))}</span></a>` : "";
+}
+
+const dateItems = (route, entries) => entries.map((e) => `<li><a class="item" href="#/${route}/${e.date}">${esc(niceDate(e.date))}${e.draft ? " · Not posted" : ""}</a></li>`).join("");
+const dateLists = (route, upcoming, past) =>
+  (upcoming.length ? `<h3>Upcoming</h3><ul class="list">${dateItems(route, upcoming)}</ul>` : "") +
+  (past.length ? `<h3>Past</h3><ul class="list">${dateItems(route, past)}</ul>` : "");
+
+function showTeamList() {
+  const box = document.getElementById("team");
+  if (!box) return;
+  const { upcoming, past } = team.list(localDate(new Date()));
+  box.innerHTML = `<h2>Team notes</h2>${dateLists("note-team", upcoming, past) || '<p class="small">No team notes yet.</p>'}`;
+}
+
 function showNotes() {
   const { upcoming, past } = notes.list(localDate(new Date()));
-  const items = (dates) => dates.map((d) => `<li><a class="item" href="#/note/${d}">${esc(niceDate(d))}</a></li>`).join("");
+  const dated = (dates) => dates.map((date) => ({ date }));
   screen(`<header><div class="bar"><h1>Notes</h1>${themeButton}</div></header>
-    <form id="new" class="stack"><label for="date">New date</label><input type="date" id="date" required value="${localDate(new Date())}"><button>+ Open this date</button></form>
-    ${upcoming.length ? `<h2>Upcoming</h2><ul class="list">${items(upcoming)}</ul>` : ""}
-    ${past.length ? `<h2>Past</h2><ul class="list">${items(past)}</ul>` : ""}
-    <p class="small">Notes stay on this phone only. Removing the app erases them.</p>`);
-  on("new", "submit", (e) => { e.preventDefault(); location.hash = "#/note/" + document.getElementById("date").value; });
+    <form id="new" class="stack"><label for="date">Date</label><input type="date" id="date" required value="${localDate(new Date())}">
+      <div class="switch"><button value="note-team">+ Team note</button><button value="note">+ My note</button></div></form>
+    <div id="team"></div>
+    <h2>My notes</h2>
+    ${dateLists("note", dated(upcoming), dated(past))}
+    <p class="small">My notes stay on this phone only. Removing the app erases them. Everyone signed in can read and change team notes.</p>`);
+  showTeamList();
+  on("new", "submit", (e) => { e.preventDefault(); location.hash = `#/${e.submitter?.value || "note-team"}/${document.getElementById("date").value}`; });
+}
+
+function showTeamNote(date, message = "") {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return void (location.hash = "#/notes");
+  if (!prefs.get("code")) return showSetup();
+  const key = "team:" + date, note = team.get(date), version = note?.version ?? "", written = note?.text ?? "";
+  const mine = () => unsaved.get(key) ?? team.draft(date);
+  const draft = mine();
+  const base = draft ? draft.base : version;
+  const conflict = Boolean(draft) && draft.base !== version;
+  screen(`<header><div class="bar"><a class="back" href="#/notes" aria-label="Back to notes">‹</a><h1>${esc(niceDate(date))}</h1>${themeButton}</div>
+    <div class="small">Team note · everyone signed in can see this</div></header>
+    <p class="small">${written.trim() ? esc(byline(note)) : "Not written yet."}</p>
+    ${conflict ? `<div class="warn"><p>Someone else changed this note. The newest version:</p><p class="teamtext">${esc(written || "(erased)")}</p><p>Your text is still in the box below.</p>
+      <div class="switch"><button type="button" id="keep">Keep my text</button><button type="button" id="drop">Use theirs</button></div></div>` : ""}
+    <form id="post" class="stack"><label for="who">Your name</label><input id="who" maxlength="40" autocomplete="name">
+    <textarea id="text" class="short" aria-label="Team note" placeholder="Announcement, line-up, rehearsal time…"></textarea>
+    <button id="send">Post for everyone</button><p id="said" role="status"></p></form>`);
+  const who = document.getElementById("who"), text = document.getElementById("text"), said = document.getElementById("said"), send = document.getElementById("send");
+  const keep = (value) => { if (team.saveDraft(date, value)) unsaved.delete(key); else { unsaved.set(key, value); said.textContent = "Not saved on this phone. Copy your text before closing."; } };
+  const forget = () => { unsaved.delete(key); team.removeDraft(date); };
+  who.value = prefs.get("name");
+  text.value = draft ? draft.text : written;
+  said.textContent = message || (draft && !conflict ? "Not posted yet." : "");
+  text.addEventListener("input", () => {
+    if (!conflict && text.value === written) { forget(); said.textContent = ""; return; }
+    said.textContent = "Not posted yet.";
+    keep({ text: text.value, base, id: "" });
+  });
+  on("keep", "click", () => { keep({ text: text.value, base: version, id: "" }); showTeamNote(date); });
+  on("drop", "click", () => { if (confirm("Remove your text and keep theirs?")) { forget(); showTeamNote(date); } });
+  on("post", "submit", async (e) => {
+    e.preventDefault();
+    const name = who.value.trim(), value = text.value;
+    const problem = conflict ? "Choose Keep my text or Use theirs first." : !name ? "Type your name first."
+      : value.length > 20000 ? "Too long. Shorten it to 20,000 characters." : !value.trim() && !written.trim() ? "Type something first." : "";
+    if (problem) return void (said.textContent = problem);
+    if (!value.trim() && !confirm("Erase this note for everyone?")) return;
+    prefs.set("name", name);
+    const id = draft?.id || mine()?.id || crypto.randomUUID(); // the same id on a retry, so nothing posts twice
+    keep({ text: value, base, id });
+    send.disabled = text.readOnly = true;
+    said.textContent = "Posting…";
+    let reply = null;
+    try { reply = await postToScript(SCRIPT_URL, { code: prefs.get("code"), note: { id, date, base, author: name, text: value } }); } catch {}
+    if (!prefs.get("code")) return; // signed out while posting
+    if (Array.isArray(reply?.notes)) { team.replace(reply.notes); posted++; }
+    const ok = reply?.saved === id;
+    if (ok && mine()?.id === id) forget();
+    if (route()[0] !== "note-team" || route()[1] !== date) return;
+    if (ok) return showTeamNote(date, "Posted.");
+    if (reply?.error === "conflict") return showTeamNote(date);
+    send.disabled = text.readOnly = false;
+    said.textContent = reply?.error === "bad-code" ? REFUSED : "Not posted. Your text is kept on this phone. " + (reply ? "Try again shortly." : "Try again when online.");
+  });
 }
 
 function showNote(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return void (location.hash = "#/notes");
   openNote = date;
   screen(`<header><div class="bar"><a class="back" href="#/notes" aria-label="Back to notes">‹</a><h1>${esc(niceDate(date))}</h1>${themeButton}</div>
-    <div class="small" id="saved" role="status"></div></header>
+    <div class="small">My note · only on this phone</div><div class="small" id="saved" role="status"></div></header>
     <textarea id="text" aria-label="Notes or line-up" placeholder="Type anything: songs, keys, singers, notes…"></textarea>
     <details><summary>Change date</summary><form id="change" class="stack"><input type="date" id="to" aria-label="New date" required value="${date}"><button>Move to this date</button><p id="moved" role="alert"></p></form></details>`);
   const text = document.getElementById("text"), saved = document.getElementById("saved");
@@ -302,6 +387,7 @@ function show() {
   if (name === "song") showSong(arg);
   else if (name === "notes") showNotes();
   else if (name === "note") showNote(arg);
+  else if (name === "note-team") showTeamNote(arg);
   else showSongs();
 }
 
