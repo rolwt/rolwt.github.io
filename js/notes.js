@@ -25,25 +25,52 @@ export function createNotes(storage) {
   };
 }
 
-// Team notes: a copy of what the script sent, plus what this phone has typed but not posted.
+// Team notes: a copy of what the script sent, what this phone typed but has not posted,
+// and the key for each note written here. Holding the key is what allows changing a note.
 export function createTeam(storage) {
   const read = (key, fallback) => { try { return JSON.parse(storage.getItem(key)) ?? fallback; } catch { return fallback; } };
-  const write = (key, value) => { try { storage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
-  const shown = () => read("team:notes", []).filter((n) => n.text.trim()).sort((a, b) => a.date.localeCompare(b.date));
-  const draft = (date) => read("team:draft:" + date, null);
+  const write = (key, value) => { try { storage.setItem(key, value); return true; } catch { return false; } };
+  const held = new Map(); // drafts the phone could not store
+  const cached = () => read("team:notes", []);
+  const stored = (prefix) => { const ids = []; for (let i = 0; i < storage.length; i++) if (storage.key(i).startsWith(prefix)) ids.push(storage.key(i).slice(prefix.length)); return ids; };
+  const draftIds = () => [...new Set([...stored("team:draft:"), ...held.keys()])];
+  const draft = (id) => held.get(id) ?? read("team:draft:" + id, null);
+  const order = (a, b) => a.date.localeCompare(b.date) || (a.createdAt ?? "~").localeCompare(b.createdAt ?? "~");
+  const saveDraft = (id, value) => {
+    if (write("team:draft:" + id, JSON.stringify(value))) { held.delete(id); return true; }
+    held.set(id, value);
+    return false;
+  };
+  const removeDraft = (id) => { held.delete(id); storage.removeItem("team:draft:" + id); };
   return {
-    draft,
-    get: (date) => read("team:notes", []).find((n) => n.date === date),
-    replace: (notes) => write("team:notes", notes),
-    next: (today) => shown().find((n) => n.date >= today),
-    list(today) {
-      const dates = new Set(shown().map((n) => n.date));
-      for (let i = 0; i < storage.length; i++) if (storage.key(i).startsWith("team:draft:")) dates.add(storage.key(i).slice(11));
-      const all = [...dates].sort().map((date) => ({ date, draft: draft(date) }));
-      return { upcoming: all.filter((e) => e.date >= today), past: all.filter((e) => e.date < today).reverse() };
+    draft, saveDraft, removeDraft,
+    unsaved: () => held.size > 0,
+    get: (id) => cached().find((n) => n.id === id),
+    replace: (notes) => write("team:notes", JSON.stringify(notes)),
+    key: (id) => storage.getItem("team:key:" + id),
+    saveKey: (id, value) => write("team:key:" + id, value),
+    // Every note on the nearest date from today.
+    next(today) {
+      const coming = cached().filter((n) => n.date >= today).sort(order);
+      return coming.filter((n) => n.date === coming[0].date);
     },
-    saveDraft: (date, value) => write("team:draft:" + date, value),
-    removeDraft: (date) => storage.removeItem("team:draft:" + date),
-    clear: () => storage.removeItem("team:notes"),
+    list(today) {
+      const all = new Map(cached().map((n) => [n.id, { id: n.id, date: n.date, title: n.title, by: n.createdBy, createdAt: n.createdAt }]));
+      for (const id of draftIds()) {
+        const d = draft(id);
+        if (d) all.set(id, { by: "", ...all.get(id), id, date: d.date, title: d.title, draft: true });
+      }
+      const entries = [...all.values()].sort(order);
+      return { upcoming: entries.filter((e) => e.date >= today), past: entries.filter((e) => e.date < today).reverse() };
+    },
+    // Signing out gives up the keys. Unposted text stays, as a new note.
+    clear() {
+      storage.removeItem("team:notes");
+      for (const id of stored("team:key:")) storage.removeItem("team:key:" + id);
+      for (const id of draftIds()) {
+        const fresh = crypto.randomUUID();
+        if (saveDraft(fresh, draft(id))) removeDraft(id); else held.delete(fresh);
+      }
+    },
   };
 }

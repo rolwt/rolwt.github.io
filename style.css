@@ -52,4 +52,7 @@ nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 0 3px 0 var(--c
 .teamtext { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .team .teamtext { max-height: 9em; overflow: hidden; }
 textarea.short { min-height: 30vh; }
-input#who { width: 100%; padding: 0 12px; border: 1px solid var(--line); background: var(--bg); }
+input.field { width: 100%; padding: 0 12px; border: 1px solid var(--line); background: var(--bg); }
+.item.two { display: block; padding-top: 8px; padding-bottom: 8px; }
+.item.two > *, .team > * { display: block; }
+.title { overflow-wrap: anywhere; }
