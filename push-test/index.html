@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alert test</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+</head>
+<body style="font: 18px system-ui; padding: 24px">
+<h1>Alert test</h1>
+<p>iPhone: tap Share, Add to Home Screen, and open it from the new icon first.</p>
+<button id="on" style="min-height: 56px; width: 100%">1. Turn on</button>
+<p id="said" role="status"></p>
+<textarea id="address" readonly rows="6" style="width: 100%"></textarea>
+<button id="share" style="min-height: 56px; width: 100%">2. Send the address to myself</button>
+<script type="module">
+const KEY = "";
+const said = document.getElementById("said"), address = document.getElementById("address");
+document.getElementById("on").onclick = async () => {
+  try {
+    said.textContent = "Turning on…";
+    const answer = await Notification.requestPermission();
+    if (answer !== "granted") return void (said.textContent = "Permission: " + answer);
+    await navigator.serviceWorker.register("sw.js");
+    const reg = await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(KEY.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+    address.value = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).endpoint;
+    said.textContent = "On. Now send the address to yourself.";
+  } catch (e) { said.textContent = e.name + ": " + e.message; }
+};
+document.getElementById("share").onclick = () => (navigator.share ? navigator.share({ text: address.value }) : navigator.clipboard.writeText(address.value));
+</script>
+</body>
+</html>
