@@ -95,7 +95,8 @@ input[type="file"] { padding: 10px; }
 .views { flex-wrap: wrap; }
 .views .switch:first-child { flex: 1 1 210px; }
 .views .switch button { padding: 0; white-space: nowrap; }
-.views .switch:last-child:not(:first-child) { margin-left: auto; }
+.views .switch.tempo { flex: 0 0 auto; margin-left: auto; }
+#bars label { display: block; }
 #beat { white-space: nowrap; }
 #beats button { flex: 1; }
 /* Over the song, not above it, so the song keeps its room. */

@@ -7,7 +7,7 @@ import { openSongsDb } from "./songs-db.js";
 import { syncSongs, fetchSong, fetchNotes, tidy, postToScript } from "./sync.js";
 import { alertState } from "./alerts.js";
 import { createWakeLock } from "./wake-lock.js";
-import { tempo, lampLit, createMetronome, TIMES, SPLITS, STOPS, startLevels, readBar, barToSave } from "./metronome.js";
+import { tempo, tempoOf, lampLit, createMetronome, TIMES, SPLITS, STOPS, startLevels, readBar, barToSave } from "./metronome.js";
 import { createTorch } from "./torch.js";
 import { KEYS, toLetters } from "./letters.js";
 import { toPreview, previewToHtml } from "./import-song.js";
@@ -53,7 +53,7 @@ const metronome = createMetronome({
   onLit(lit, n, at) {
     document.getElementById("band")?.classList.toggle("lit", lit);
     main.querySelectorAll("[data-dot]").forEach((dot, i) => dot.classList.toggle("now", lit && i === at));
-    torch.blink(lampLit(lit, openSong?.song.bpm, n));
+    torch.blink(lampLit(lit, openSong?.bpm, n));
   },
   onStop(stalled) {
     torch.off();
@@ -94,19 +94,52 @@ function showBars(open) {
   bars.hidden = !open;
   document.getElementById("opts").setAttribute("aria-expanded", open);
   if (!open) return;
-  document.getElementById("panel").hidden = true;
-  document.getElementById("aa").setAttribute("aria-expanded", false);
+  const panel = document.getElementById("panel"); // a screenshot song has no Aa
+  if (panel) panel.hidden = true;
+  document.getElementById("aa")?.setAttribute("aria-expanded", false);
 }
 document.addEventListener("click", (e) => {
   const bars = document.getElementById("bars");
   if (!bars) return;
   if (e.target.closest("#opts")) showBars(bars.hidden);
+  else if (e.target.closest("#beat") && openSong && !openSong.bpm) {
+    showBars(true);
+    document.getElementById("tempo").focus(); // inside the tap, so the keyboard opens
+  }
   else if (!e.target.closest("#bars,#dots")) showBars(false);
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || document.getElementById("bars")?.hidden !== false) return;
   showBars(false);
   document.getElementById("opts").focus();
+});
+const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
+const beatName = (bpm) => (bpm ? `♩ ${bpm}, metronome` : "Set the tempo");
+// The ♩ pair, and what goes under it. A song without a tempo also gets a box to type one.
+function beatParts() {
+  const { bpm, bar, id, song } = openSong;
+  const pick = (name, label, values, text = String) => `<label><span class="small">${label}</span><select data-bar="${name}">${values.map((v) => `<option value="${v}"${v === bar[name] ? " selected" : ""}>${text(v)}</option>`).join("")}</select></label>`;
+  const typed = tempo(song.bpm) !== null ? "" : `<label><span class="small">Tempo</span><input id="tempo" class="field" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="30 to 300" value="${tempoOf(null, prefs.get("bpm:" + id)) ?? ""}"></label>`;
+  return {
+    button: `<div class="switch tempo"><button type="button" id="beat" aria-pressed="false" aria-label="${beatName(bpm)}">♩ ${bpm ?? "?"}</button><button type="button" id="opts" aria-expanded="false" aria-controls="bars" aria-label="Metronome options">▾</button></div>`,
+    below: `<div id="dots" role="group" aria-label="Beats" hidden></div><div id="bars" role="group" aria-label="Metronome options" hidden>${typed}<div class="options" id="beats" role="group" aria-label="Metronome">${choice("beat", "flash", "Flash")}${choice("beat", "sound", "Sound")}${choice("beat", "light", "Light")}</div><div class="picks">${pick("time", "Time", TIMES)}${pick("split", "Between beats", SPLITS, (n) => (n === 1 ? "None" : String(n)))}${pick("stop", "Stop after", STOPS, (n) => (n ? `${n} bar${n === 1 ? "" : "s"}` : "Never"))}</div></div><div class="small" id="beatnote" role="status"></div>`,
+  };
+}
+main.addEventListener("input", (e) => {
+  if (e.target.id !== "tempo" || !openSong) return;
+  openSong.bpm = tempoOf(null, e.target.value);
+  prefs.set("bpm:" + openSong.id, openSong.bpm ? String(openSong.bpm) : "");
+  metronome.stop(); // the old speed; ♩ starts the new one
+  const button = document.getElementById("beat");
+  button.textContent = `♩ ${openSong.bpm ?? "?"}`;
+  button.setAttribute("aria-label", beatName(openSong.bpm));
+  beatNote = "";
+  drawBeat();
+});
+main.addEventListener("change", (e) => {
+  if (e.target.id !== "tempo" || !openSong || openSong.bpm || !e.target.value.trim()) return;
+  beatNote = "Type a whole number from 30 to 300.";
+  drawBeat();
 });
 const LOUD = ["silent", "normal", "loud"];
 function drawDots() {
@@ -124,8 +157,9 @@ function changeBar(change) {
   drawDots();
 }
 function startBeat() {
+  if (!openSong.bpm) return;
   beatNote = "";
-  metronome.start(openSong.song.bpm, beat.sound, openSong.bar);
+  metronome.start(openSong.bpm, beat.sound, openSong.bar);
   if (beat.light && metronome.running) torch.on();
   drawBeat();
 }
@@ -420,33 +454,36 @@ async function showSong(id, setId) {
     }
     stored = got;
   }
+  const open = (song) => (openSong = { id, song, bar: readBar(prefs.get("bars:" + id), song.time), bpm: tempoOf(song.bpm, prefs.get("bpm:" + id)) });
+  const autoStart = () => { if (autoplay && place && document.visibilityState === "visible") startBeat(); };
   if (stored.images) {
     // An imported screenshot is shown as it is; pinch to zoom.
-    screen(`<header class="songhead"><div class="bar">${back}<h1>${esc(stored.title)}</h1>${themeButton}</div>
-      <div class="small">${esc([place, "Key: " + stored.key].filter(Boolean).join(" · "))}</div><div class="small" id="wake" role="status"></div></header>
+    open({ bpm: null, time: null });
+    const { button, below } = beatParts();
+    screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead"><div class="bar">${back}<h1>${esc(stored.title)}</h1>${themeButton}</div>
+      <div class="small">${esc([place, "Key: " + stored.key].filter(Boolean).join(" · "))}</div><div class="views">${button}</div>${below}<div class="small" id="wake" role="status"></div></header>
       ${pictureHtml(stored.images)}${turn}`);
-    return void wake.enable();
+    drawDots();
+    wake.enable();
+    return autoStart();
   }
   const song = parseSong(stored.title, stored.html);
-  openSong = { id, song, bar: readBar(prefs.get("bars:" + id), song.time) };
-  const hasBeat = tempo(song.bpm) !== null;
-  const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
-  const pick = (name, label, values, text = String) => `<label><span class="small">${label}</span><select data-bar="${name}">${values.map((v) => `<option value="${v}"${v === openSong.bar[name] ? " selected" : ""}>${text(v)}</option>`).join("")}</select></label>`;
-  const bars = !hasBeat ? "" : `<div id="dots" role="group" aria-label="Beats" hidden></div><div id="bars" role="group" aria-label="Metronome options" hidden><div class="options" id="beats" role="group" aria-label="Metronome">${choice("beat", "flash", "Flash")}${choice("beat", "sound", "Sound")}${choice("beat", "light", "Light")}</div><div class="picks">${pick("time", "Time", TIMES)}${pick("split", "Between beats", SPLITS, (n) => (n === 1 ? "None" : String(n)))}${pick("stop", "Stop after", STOPS, (n) => (n ? `${n} bar${n === 1 ? "" : "s"}` : "Never"))}</div></div>`;
+  open(song);
+  const { button, below } = beatParts();
   screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead"><div class="bar">${back}<h1>${esc(song.title)}</h1>
       <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}</div>
     <div class="small">${esc([place, song.keyLine, song.subtitle].filter(Boolean).join(" · "))}</div>
-    <div class="views"><div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>${!hasBeat ? "" : `<div class="switch"><button type="button" id="beat" aria-pressed="false" aria-label="♩ ${song.bpm}, metronome">♩ ${song.bpm}</button><button type="button" id="opts" aria-expanded="false" aria-controls="bars" aria-label="Metronome options">▾</button></div>`}</div>
-    ${bars}<div class="small" id="beatnote" role="status"></div>
+    <div class="views"><div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>${button}</div>
+    ${below}
     <div id="panel" hidden><div class="options" role="group" aria-label="Text size">${SIZES.map((s) => choice("size", s)).join("")}</div>
       <div class="options" role="group" aria-label="Chords as">${choice("letters", "off", "Numbers")}${choice("letters", "on", "Letters")}</div>
       <div class="options" role="group" aria-label="Key" id="keys">${KEYS.map((k) => choice("key", k)).join("")}</div></div>
     <div class="small" id="wake" role="status"></div></header>
     <div id="song"></div>${turn}`);
-  if (hasBeat) drawDots();
+  drawDots();
   drawSong();
   wake.enable();
-  if (autoplay && place && hasBeat && document.visibilityState === "visible") startBeat();
+  autoStart();
   on("aa", "click", (e) => {
     const panel = document.getElementById("panel");
     panel.hidden = !panel.hidden;

@@ -1,4 +1,6 @@
 export const tempo = (bpm) => (bpm >= 30 && bpm <= 300 ? bpm : null);
+// The song's own tempo, or else the whole number typed on this phone.
+export const tempoOf = (songBpm, typed) => tempo(songBpm) ?? (/^\s*\d+\s*$/.test(typed) ? tempo(Number(typed)) : null);
 
 // Times are counted from the first beat, not added up, so they cannot wander. Missed beats are skipped, never bunched up.
 export function beatsDue(first, gap, next, now, ahead) {
