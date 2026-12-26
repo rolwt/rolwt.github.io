@@ -88,19 +88,32 @@ a.plain { justify-content: center; }
 input[type="file"] { padding: 10px; }
 .songhead { padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: 4px; }
 .songhead h1 { font-size: 19px; }
+/* A small phone always keeps some of the song in view. */
+.songhead { max-height: 60vh; overflow-y: auto; }
 .songhead .switch { margin-top: 4px; }
 .songhead .switch button { min-height: 44px; }
 .views { display: flex; gap: 8px; }
 .views .switch:first-child { flex: 1; }
 #beat { white-space: nowrap; }
 #beats button { flex: 1; }
+.picks { display: flex; align-items: end; gap: 6px; margin-top: 8px; }
+.picks label { flex: 1; min-width: 0; }
+.picks select { padding: 0 8px; }
+#dots { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+/* Loud is a big full dot, normal a small ring, silent a dash: the shape says it, not the colour. */
+#dots button { width: 44px; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; }
+#dots button::before { content: ""; }
+#dots [data-level="2"]::before { width: 22px; height: 22px; border-radius: 50%; background: currentColor; }
+#dots [data-level="1"]::before { width: 16px; height: 16px; border: 3px solid; border-radius: 50%; }
+#dots [data-level="0"]::before { width: 14px; height: 3px; background: currentColor; }
+#dots .now::before { transform: scale(1.6); color: var(--chord); }
 #band { position: fixed; z-index: 4; top: env(safe-area-inset-top); left: 50%; transform: translateX(-50%); width: min(100%, 900px); height: 24px; background: var(--soft); pointer-events: none; }
 #band.lit { background: var(--chord); }
 /* The header makes room, so the band never covers the title. */
 main:has(#band:not([hidden])) .songhead { padding-top: calc(28px + env(safe-area-inset-top)); }
 /* A phone held sideways: the song gets the screen. The header scrolls away and the tabs hide. */
 @media (orientation: landscape) and (max-height: 500px) {
-  .songhead { position: static; }
+  .songhead { position: static; max-height: none; }
   body:has(.songhead) { padding-bottom: env(safe-area-inset-bottom); }
   body:has(.songhead) nav { display: none; }
   .turn { bottom: env(safe-area-inset-bottom); }
