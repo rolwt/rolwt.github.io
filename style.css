@@ -17,6 +17,10 @@ input { width: 100%; padding: 0 12px; border: 1px solid var(--line); background:
 textarea { width: 100%; min-height: 55vh; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 18px; }
 summary { display: flex; align-items: center; padding: 0 12px; cursor: pointer; }
 .stack > * { margin: 8px 0; }
+.secret { display: flex; gap: 8px; }
+.secret input { min-width: 0; }
+#eye { display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#eye svg { pointer-events: none; }
 .switch { display: flex; gap: 6px; margin-top: 8px; }
 .switch button { flex: 1; padding: 0 6px; }
 .options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

@@ -135,8 +135,17 @@ function showSetup() {
   }
   screen(`<header><div class="bar"><h1>Songbook</h1>${themeButton}</div></header>
     <form id="form" class="stack"><label for="code">Your password</label>
-    <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+    <div class="secret"><input id="code" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
+    <button type="button" id="eye" aria-label="Hold to show password"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
     <button id="go">Log in</button></form><p id="status" role="status"></p>`);
+  // The password shows only while the eye is held, by finger, mouse, Space or Enter.
+  const show = (yes) => { document.getElementById("code").type = yes ? "text" : "password"; };
+  const holds = (e) => e.key === " " || e.key === "Enter";
+  on("eye", "pointerdown", (e) => { e.preventDefault(); e.target.releasePointerCapture(e.pointerId); show(true); }); // released, so sliding off hides it
+  for (const end of ["pointerup", "pointerleave", "pointercancel", "blur"]) on("eye", end, () => show(false));
+  on("eye", "keydown", (e) => { if (holds(e)) { e.preventDefault(); show(true); } });
+  on("eye", "keyup", (e) => { if (holds(e)) show(false); });
+  on("eye", "contextmenu", (e) => e.preventDefault());
   on("form", "submit", async (e) => {
     e.preventDefault();
     const code = document.getElementById("code").value.trim();
