@@ -375,9 +375,12 @@ function inSetlist(id, setId) {
   return { turn: `<div class="turn">${link(songs[at - 1], "‹ Previous")}${link(songs[at + 1], "Next ›")}</div>`, place: `${at + 1} of ${songs.length}` };
 }
 
+let loads = 0; // an earlier, slower load of the same song must not draw over a later one
+
 async function showSong(id, setId) {
   if (!prefs.get("code")) return showSetup();
-  const here = () => route()[0] === "song" && route()[1] === id && route()[2] === (setId ?? "");
+  const mine = ++loads;
+  const here = () => mine === loads && route()[0] === "song" && route()[1] === id && route()[2] === (setId ?? "");
   const { turn, place } = setId ? inSetlist(id, setId) : { turn: "", place: "" };
   let stored = await (await dbReady).get(id) ?? visited.get(id);
   if (!here()) return;
@@ -885,9 +888,11 @@ function show() {
     if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   scrollTo(0, 0);
-  const { hash } = location;
   // Whatever stopped this song from starting, the audio its tap opened is closed. Unless the next song is waiting for it.
-  if (name === "song") showSong(arg, more).finally(() => { if (location.hash === hash) metronome.drop(); });
+  if (name === "song") {
+    const done = showSong(arg, more), mine = loads;
+    done.finally(() => { if (mine === loads) metronome.drop(); });
+  }
   else if (name.startsWith("live") && !prefs.get("code")) showSetup();
   else if (name === "live") arg ? showSetlist(arg) : showLive();
   else if (name === "live-add") showAdd(arg);
