@@ -1,13 +1,14 @@
 // Turns a pasted chart into the team's layout: a key line, headings, and number chords over words.
 import { isChordText, HEADING, NOTE } from "./parse-song.js";
-import { isLetterChord, toNumbers, innerBrackets } from "./letters.js";
+import { isLetterChord, toNumbers, innerBrackets, KEYS } from "./letters.js";
 import { escapeHtml } from "./render-song.js";
 
 // Each chord goes back to its column, or one space after the one before if that one grew.
 function convert(line, key) {
   let out = "";
   for (const m of line.matchAll(/\S+/g)) {
-    const token = isLetterChord(m[0]) ? toNumbers(innerBrackets(m[0]), key) : m[0];
+    const [, chord, star] = /^(.*?)(\**)$/.exec(m[0]); // "*" is a cue written after the chord
+    const token = isLetterChord(chord) ? toNumbers(innerBrackets(chord), key) + star : m[0];
     out = out.padEnd(Math.max(m.index, out ? out.length + 1 : 0)) + token;
   }
   return out;
@@ -27,7 +28,7 @@ const suspicious = (line) => {
 const tabs = (line) => line.replace(/([^\t]*)\t/g, (_, before) => before + " ".repeat(8 - (before.length % 8)));
 
 export function toPreview(pasted, key) {
-  const lines = pasted.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").split("\n").map((l) => tabs(l).trimEnd());
+  const lines = pasted.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").replace(/[\u200b-\u200d\ufeff]/g, "").split("\n").map((l) => tabs(l).trimEnd());
   const own = lines.findIndex((l) => /^\s*key\s*:/i.test(l));
   if (own >= 0) lines.splice(own, 1);
   while (lines.length && !lines[0]) lines.shift();
@@ -49,8 +50,16 @@ export function toPreview(pasted, key) {
 
 // The preview as the same kind of HTML the songs have, so it is read and shown like any other.
 export function previewToHtml(text) {
+  const key = /^\s*key\s*:\s*([A-G][b#]?)/im.exec(text)?.[1];
+  // The preview can be edited, so letter chords typed there are converted too.
+  const numbered = (line) => {
+    if (!KEYS.includes(key)) return line;
+    const heading = HEADING.exec(line.trim());
+    if (heading?.[4] && chordLine(heading[4])) return `${heading[1]}${heading[2]}: ${convert(heading[4], key)}`;
+    return chordLine(line) ? convert(line, key) : line;
+  };
   return text.replace(/\r\n?/g, "\n").split("\n").map((raw) => {
-    const line = tabs(raw).trimEnd();
+    const line = numbered(tabs(raw).trimEnd());
     if (!line) return "<p></p>";
     const chords = chordLine(line) && isChordText(line.replace(NOTE, " "));
     const style = chords ? "font-family:monospace;font-weight:700;color:#0000ff"

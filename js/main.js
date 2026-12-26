@@ -23,7 +23,7 @@ const unsaved = new Map();
 const setlists = createSetlists(localStorage);
 const visited = new Map(); // songs opened but in no setlist, until the app closes
 const dbReady = openSongsDb();
-let syncing = null, query = "", openNote = null, openSong = null, editing = null;
+let asked = [], syncing = null, query = "", openNote = null, openSong = null, editing = null;
 
 const wake = createWakeLock({ navigator, document, onState(state) {
   const el = document.getElementById("wake");
@@ -65,6 +65,7 @@ const wanted = () => setlists.wanted(cutoff());
 const post = (body) => postToScript(SCRIPT_URL, body);
 // Only songs in a current setlist, and recent team notes, stay on the phone.
 async function tidyPhone() {
+  if (!prefs.get("synced")) return; // an upgraded phone may still be offline
   try { await tidy(await dbReady, wanted); team.expire(cutoff()); } catch (e) { console.warn(e); }
 }
 async function getSong(id) {
@@ -79,16 +80,19 @@ async function getSong(id) {
 // One update at a time; an open song is never redrawn.
 function update(code = prefs.get("code"), onProgress = () => {}) {
   if (!code) return Promise.resolve(null);
+  if (syncing && [...wanted()].some((id) => !asked.includes(id))) return syncing.then(() => update(code, onProgress));
   syncing ??= (async () => {
     const before = posted;
+    asked = [...wanted()];
     const result = await syncSongs({
-      post, db: await dbReady, code, want: [...wanted()],
+      post, db: await dbReady, code, want: asked,
       onProgress: (done, total) => { onProgress(done, total); const s = document.getElementById("status"); if (s) s.textContent = `${done} of ${total} songs`; },
     });
     const last = state();
     const { notes: shared, songs, ...rest } = result;
     if (Array.isArray(shared) && before === posted && prefs.get("code")) team.replace(shared, cutoff());
     if (songs?.length) {
+      prefs.set("synced", "1");
       prefs.set("titles", JSON.stringify(songs));
       for (const [id, song] of visited) if (!songs.some((s) => s.id === id && s.version === song.version)) visited.delete(id);
     }
@@ -185,6 +189,7 @@ async function showSongs() {
     localStorage.removeItem("lastSync");
     localStorage.removeItem("name");
     localStorage.removeItem("titles");
+    localStorage.removeItem("synced");
     setlists.clear();
     visited.clear();
     team.clear();
@@ -402,7 +407,7 @@ function showTeamNote(id, date, message = "") {
     let reply = null;
     try { reply = await postToScript(SCRIPT_URL, { code: prefs.get("code"), note: { id, rev, key: secret, date: day, title: erase ? "" : heading, author: name, text: erase ? "" : body } }); } catch {}
     if (!prefs.get("code")) return; // signed out while posting
-    if (Array.isArray(reply?.notes)) { team.replace(reply.notes); posted++; }
+    if (Array.isArray(reply?.notes)) { team.replace(reply.notes, cutoff()); posted++; }
     const ok = reply?.saved === id, now = team.draft(id);
     if (ok && now && (erase || (now.title.trim() === heading && now.text === body))) team.removeDraft(id);
     if (route()[0] !== "note-team" || route()[1] !== id) return;

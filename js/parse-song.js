@@ -4,7 +4,7 @@ import { WIDTHS } from "./widths.js";
 const NUMERAL = "(?:[1-7](?![0-8]|\\d\\d)|VII|VI|V|IV|III|II|I|vii|vi|v|iv|iii|ii|i)";
 export const QUALITY = "(?:ma(?:j)?|min|sus|add|dim|aug|m|M|°|ø|\\+|[b#♭♯]?\\d{1,2}|[b#♭♯])*";
 const CHORD = new RegExp(`^(?:N\\.?C\\.?|[b#♭♯]?${NUMERAL}${QUALITY}(?:/[b#♭♯]?${NUMERAL}${QUALITY})?)$`);
-const MARK = /^(?:-|–|—|\||,|x\d+|\d+x|\(x\d+\)|\(\d+x\))$/i;
+const MARK = /^(?:-|–|—|\||,|\/+|\.+|x\d+|\d+x|\(x\d+\)|\(\d+x\))$/i;
 // Short remarks written on a chord line; they stay with the chords.
 export const NOTE = /\((?:drone|repeat)\)|\([^()]*\s[^()]*\)|\bmodulate\b|\*/gi;
 export const HEADING = /^(intro|verse|pre-?chorus|chorus|bridge|tag|refrain|interlude|instrumental|turnaround|vamp|hook|coda|ending|outro)((?:\s*\d+)?(?:\s*\(?(?:x\s*\d+|\d+\s*x)\)?)?)\s*(:?)\s*(.*)$/i;
