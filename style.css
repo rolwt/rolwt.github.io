@@ -17,6 +17,8 @@ button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-we
 .bar .back, .bar button:not([aria-pressed="true"]) { border-color: transparent; background: transparent; padding: 0 8px; }
 .bar .back { font-size: 32px; }
 input { width: 100%; padding: 0 12px; border: 1px solid var(--line); background: var(--bg); }
+/* iPhone gives a date box its own width, past the edge of the screen. */
+input[type="date"] { display: block; min-width: 0; -webkit-appearance: none; appearance: none; }
 textarea { width: 100%; min-height: 55vh; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 18px; }
 summary { display: flex; align-items: center; padding: 0 12px; cursor: pointer; }
 .stack > * { margin: 8px 0; }
