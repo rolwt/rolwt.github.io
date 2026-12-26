@@ -2,7 +2,7 @@
 :root[data-theme="dark"] { --bg: #121417; --text: #F2F2EE; --chord: #7FB6FF; --soft: #1F2329; --line: #6B7480; color-scheme: dark; }
 * { box-sizing: border-box; }
 @font-face { font-family: Nunito; src: url(fonts/nunito-latin.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.4 Nunito, ui-rounded, system-ui, sans-serif;
+body { margin: 0; overflow-wrap: anywhere; background: var(--bg); color: var(--text); font: 17px/1.4 Nunito, ui-rounded, system-ui, sans-serif;
   padding: 0 env(safe-area-inset-right) calc(56px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
 main { max-width: 1100px; margin: 0 auto; padding: 0 16px 24px; }
 header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: calc(8px + env(safe-area-inset-top)) 0 8px; }
@@ -55,7 +55,7 @@ nav a.new::after { content: ""; display: inline-block; width: 10px; height: 10px
 .group .ch { display: inline-block; margin-right: 0.8em; text-indent: 0; }
 .view-chords .ch { font-size: 1.25em; }
 .gap { height: 0.8em; }
-.original pre { overflow-x: auto; margin: 0; font: inherit; }
+.original pre { white-space: pre-wrap; margin: 0; font: inherit; }
 .note { font-size: 0.75em; font-style: italic; margin: 0.2em 0; }
 [hidden] { display: none !important; }
 #panel { max-height: 40vh; overflow-y: auto; }
@@ -78,7 +78,7 @@ button:disabled { opacity: 0.4; }
 .turn > * { flex: 1; }
 .turn .item { justify-content: center; min-height: 44px; margin: 0; font-weight: 700; }
 main:has(.turn) { padding-bottom: 64px; }
-textarea.chart { min-height: 45vh; font: 16px/1.4 ui-monospace, monospace; white-space: pre; overflow: auto; }
+textarea.chart { min-height: 45vh; font: 16px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
 select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; }
 a.plain { justify-content: center; }
 .shot { display: block; width: 100%; height: auto; margin: 8px 0; border-radius: 8px; }

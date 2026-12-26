@@ -744,7 +744,7 @@ function showImport(setId) {
     <div class="small">${step}</div></header>`;
   const typed = { pasted: "", title: "", key: "" };
   let mode = "paste", shots = [];
-  const box = 'class="chart" wrap="off" spellcheck="false" autocapitalize="off" autocorrect="off"';
+  const box = 'class="chart" spellcheck="false" autocapitalize="off" autocorrect="off"';
   const save = async (extra) => {
     const button = document.getElementById("addimport");
     button.disabled = true;
