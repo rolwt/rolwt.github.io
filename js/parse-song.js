@@ -2,12 +2,12 @@ import { htmlToLines, lineText } from "./html-lines.js";
 import { WIDTHS } from "./widths.js";
 
 const NUMERAL = "(?:[1-7](?![0-8]|\\d\\d)|VII|VI|V|IV|III|II|I|vii|vi|v|iv|iii|ii|i)";
-const QUALITY = "(?:ma(?:j)?|min|sus|add|dim|aug|m|M|°|ø|\\+|[b#♭♯]?\\d{1,2}|[b#♭♯])*";
+export const QUALITY = "(?:ma(?:j)?|min|sus|add|dim|aug|m|M|°|ø|\\+|[b#♭♯]?\\d{1,2}|[b#♭♯])*";
 const CHORD = new RegExp(`^(?:N\\.?C\\.?|[b#♭♯]?${NUMERAL}${QUALITY}(?:/[b#♭♯]?${NUMERAL}${QUALITY})?)$`);
 const MARK = /^(?:-|–|—|\||,|x\d+|\d+x|\(x\d+\)|\(\d+x\))$/i;
 // Short remarks written on a chord line; they stay with the chords.
-const NOTE = /\((?:drone|repeat)\)|\([^()]*\s[^()]*\)|\bmodulate\b|\*/gi;
-const HEADING = /^(intro|verse|pre-?chorus|chorus|bridge|tag|refrain|interlude|instrumental|turnaround|vamp|hook|coda|ending|outro)((?:\s*\d+)?(?:\s*\(?(?:x\s*\d+|\d+\s*x)\)?)?)\s*(:?)\s*(.*)$/i;
+export const NOTE = /\((?:drone|repeat)\)|\([^()]*\s[^()]*\)|\bmodulate\b|\*/gi;
+export const HEADING = /^(intro|verse|pre-?chorus|chorus|bridge|tag|refrain|interlude|instrumental|turnaround|vamp|hook|coda|ending|outro)((?:\s*\d+)?(?:\s*\(?(?:x\s*\d+|\d+\s*x)\)?)?)\s*(:?)\s*(.*)$/i;
 
 export function isChord(token) {
   const t = token.replace(/^\((.*)\)$/, "$1").replace(/^[([|]+|[)\]|,]+$/g, "");
@@ -15,9 +15,9 @@ export function isChord(token) {
 }
 
 const tokens = (text) => [...text.matchAll(/\S+/g)].map((m) => ({ text: m[0], index: m.index }));
-const isChordText = (text) => {
+export const isChordText = (text, chord = isChord) => {
   const t = tokens(text);
-  return t.some((x) => isChord(x.text)) && t.every((x) => isChord(x.text) || MARK.test(x.text));
+  return t.some((x) => chord(x.text)) && t.every((x) => chord(x.text) || MARK.test(x.text));
 };
 
 // Chords joined by a dash ("IV - V") stay together as one group.
@@ -40,6 +40,7 @@ const bold = (line) => line.runs.every((r) => !r.text.trim() || r.bold);
 function classify(line) {
   const text = lineText(line).trim();
   if (!text) return { kind: "gap" };
+  if (line.runs[0].font === "unread") return { kind: "original", line }; // a pasted line the import could not read
   const heading = HEADING.exec(text);
   if (heading && bold(line)) {
     const [, name, extra, colon, rest] = heading;
@@ -61,6 +62,10 @@ function positions(line) {
   const xs = [];
   let x = line.indentPt;
   for (const run of line.runs) {
+    if (run.font === "monospace") { // imported songs: every character is as wide as the next
+      for (let i = 0; i < run.text.normalize("NFC").length; i++) xs.push(x++);
+      continue;
+    }
     const widths = WIDTHS[run.font.toLowerCase()]?.[run.bold ? "bold" : "regular"];
     if (!widths) return null;
     for (const ch of run.text.normalize("NFC")) {

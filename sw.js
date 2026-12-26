@@ -1,5 +1,5 @@
 // Change the version number whenever any app file changes.
-const CACHE = "songbook-v13";
+const CACHE = "songbook-v14";
 const FILES = [
   "./",
   "index.html",
@@ -12,6 +12,7 @@ const FILES = [
   "icons/icon-192.png",
   "icons/icon-512.png",
   "js/html-lines.js",
+  "js/import-song.js",
   "js/letters.js",
   "js/main.js",
   "js/notes.js",
