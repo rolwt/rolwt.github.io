@@ -41,6 +41,7 @@ const LIGHT_SAYS = {
   none: "Light is off because the flashlight cannot be used on this phone.",
 };
 let beatNote = "";
+let autoplay = prefs.get("autoplay") === "on";
 const torch = createTorch({ mediaDevices: navigator.mediaDevices, onState(state) {
   if (state === "refused" || state === "none") setBeat("light", false);
   beatNote = LIGHT_SAYS[state] ?? "";
@@ -119,6 +120,10 @@ main.addEventListener("change", (e) => {
 main.addEventListener("click", (e) => {
   const dot = e.target.closest("[data-dot]");
   if (dot && openSong) changeBar({ levels: openSong.bar.levels.map((l, i) => (i === Number(dot.dataset.dot) ? (l + 2) % 3 : l)) }); // loud, normal, silent
+});
+// iPhones allow sound only from a tap, and the next song is still loading when this one ends.
+main.addEventListener("click", (e) => {
+  if (autoplay && (e.target.closest("#rows a,.turn a") || (e.target.closest("#again") && route()[2]))) metronome.unlock();
 });
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
@@ -389,7 +394,7 @@ async function showSong(id, setId) {
       box.textContent = songProblem[status];
       if (status !== "gone" && status !== "bad-code") {
         box.insertAdjacentHTML("afterend", '<button type="button" id="again">Try again</button>');
-        on("again", "click", () => showSong(id, setId));
+        on("again", "click", show); // the same clean-up as any other way in
       }
       return;
     }
@@ -421,6 +426,7 @@ async function showSong(id, setId) {
   if (hasBeat) drawDots();
   drawSong();
   wake.enable();
+  if (autoplay && place && hasBeat && document.visibilityState === "visible") startBeat();
   on("aa", "click", (e) => {
     const panel = document.getElementById("panel");
     panel.hidden = !panel.hidden;
@@ -698,6 +704,7 @@ function showSetlist(id) {
       <button type="button" id="edit" aria-pressed="${editing === id}">${editing === id ? "Done" : "Edit"}</button>${themeButton}</div>
     <div class="small">${set.name ? esc(niceDate(set.date)) : ""}</div></header>
     <p class="small" id="status" role="status"></p><button type="button" id="retry" hidden>Try again</button>
+    <div class="options"><button type="button" id="autoplay" aria-pressed="${autoplay}">Autoplay metronome</button></div>
     <ol class="list" id="rows"></ol>
     <div class="stack"><a class="item main" href="#/live-add/${to}">+ Add song</a><a class="item plain" href="#/live-import/${to}">Import song</a></div>
     <details><summary>Setlist options</summary><form id="change" class="stack">
@@ -707,6 +714,11 @@ function showSetlist(id) {
   document.getElementById("name").value = set.name;
   drawSetlist();
   on("edit", "click", () => { editing = editing === id ? null : id; showSetlist(id); });
+  on("autoplay", "click", (e) => {
+    autoplay = !autoplay;
+    prefs.set("autoplay", autoplay ? "on" : "off");
+    e.target.setAttribute("aria-pressed", autoplay);
+  });
   on("retry", "click", (e) => { e.target.textContent = "Updating…"; update(); });
   on("rows", "click", async (e) => {
     const b = e.target.closest("button");
@@ -866,14 +878,16 @@ function show() {
   openNote = openSong = null;
   for (const url of pictures.splice(0)) URL.revokeObjectURL(url);
   if (name !== "live" || arg !== editing) editing = null;
-  if (name !== "song") wake.disable();
+  if (name !== "song") { wake.disable(); metronome.drop(); }
   for (const a of document.querySelectorAll("nav a")) {
     const tab = name.startsWith("note") ? "#/notes" : name.startsWith("live") || (name === "song" && more) ? "#/live" : "#/songs";
     const current = a.hash === tab;
     if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   scrollTo(0, 0);
-  if (name === "song") showSong(arg, more);
+  const { hash } = location;
+  // Whatever stopped this song from starting, the audio its tap opened is closed. Unless the next song is waiting for it.
+  if (name === "song") showSong(arg, more).finally(() => { if (location.hash === hash) metronome.drop(); });
   else if (name.startsWith("live") && !prefs.get("code")) showSetup();
   else if (name === "live") arg ? showSetlist(arg) : showLive();
   else if (name === "live-add") showAdd(arg);
@@ -950,7 +964,7 @@ async function resendAlert() {
 }
 
 addEventListener("hashchange", show);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") update(); else metronome.stop(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") update(); else { metronome.stop(); metronome.drop(); } });
 (async () => {
   // Version 14 keeps only titles; copy them from the old downloads before those are removed.
   try {

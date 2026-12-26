@@ -35,7 +35,7 @@ const SOUNDS = { loud: [1500, 1], normal: [1000, 0.6], between: [1000, 0.25] }; 
 const TICK = 25, AHEAD = 0.2, STUCK = 40; // ms, seconds, ticks (one second)
 
 export function createMetronome({ newContext, waiting, onLit, onStop }) {
-  let ctx = null, master, timer, first, gap, next, stuck, lit, seen, bar, barStart, endAt;
+  let ctx = null, master, timer, first, gap, next, stuck, lit, seen, bar, barStart, endAt, ready = null;
   const size = () => bar.levels.length;
   const place = (n) => (((n - barStart) % size()) + size()) % size(); // the beat now playing can be before a bar that starts on the next one
   const light = (now, beat = 0) => { if (now !== lit) onLit(lit = now, beat, place(beat)); };
@@ -83,10 +83,17 @@ export function createMetronome({ newContext, waiting, onLit, onStop }) {
   }
   return {
     get running() { return ctx !== null; },
-    // Call inside the tap: iPhones allow audio only from there.
+    // Call inside the tap: iPhones allow audio only from there. A song that is still loading starts later, with this context.
+    unlock() {
+      try { ready ??= newContext(); } catch { return; }
+      ready.resume().catch(() => {});
+    },
+    drop() { ready?.close().catch(() => {}); ready = null; },
+    // Call inside the tap, or after unlock().
     start(bpm, sound, startBar) {
       if (ctx) return;
-      try { ctx = newContext(); } catch { return onStop(true); }
+      try { ctx = ready ?? newContext(); } catch { return onStop(true); }
+      ready = null;
       master = ctx.createGain();
       master.gain.value = sound ? 1 : 0;
       master.connect(ctx.destination);
