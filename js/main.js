@@ -7,7 +7,7 @@ import { openSongsDb } from "./songs-db.js";
 import { syncSongs, fetchSong, fetchNotes, tidy, postToScript } from "./sync.js";
 import { alertState } from "./alerts.js";
 import { createWakeLock } from "./wake-lock.js";
-import { tempo, lampLit, createMetronome } from "./metronome.js";
+import { tempo, lampLit, createMetronome, readBar } from "./metronome.js";
 import { createTorch } from "./torch.js";
 import { KEYS, toLetters } from "./letters.js";
 import { toPreview, previewToHtml } from "./import-song.js";
@@ -73,7 +73,7 @@ main.addEventListener("click", (e) => {
   const name = b.dataset.beat;
   if (!name && metronome.running) return metronome.stop();
   beatNote = "";
-  if (!name) metronome.start(openSong.song.bpm, beat.sound);
+  if (!name) metronome.start(openSong.song.bpm, beat.sound, readBar("", openSong.song.time));
   else setBeat(name, !beat[name]);
   if (name === "sound") metronome.setSound(beat.sound);
   if (!beat.light) torch.off();
