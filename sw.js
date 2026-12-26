@@ -23,6 +23,7 @@ const FILES = [
   "js/setlists.js",
   "js/songs-db.js",
   "js/sync.js",
+  "js/torch.js",
   "js/wake-lock.js",
   "js/widths.js"
 ];
