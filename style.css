@@ -37,6 +37,7 @@ summary { display: flex; align-items: center; padding: 0 12px; cursor: pointer; 
 nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 3; }
 nav a { flex: 1; text-align: center; padding: 12px 0; color: inherit; text-decoration: none; }
 nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 0 3px 0 var(--chord); }
+nav a.new::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 4px; vertical-align: top; border-radius: 50%; background: var(--chord); }
 
 #song { font-size: var(--size); line-height: 1.3; }
 #song.two { columns: 2; column-gap: 40px; }
@@ -106,7 +107,4 @@ main:has(#band:not([hidden])) .songhead { padding-top: calc(28px + env(safe-area
   #band:not(.lit) { background: transparent; }
   main:has(#band:not([hidden])) .songhead { padding-top: calc(16px + env(safe-area-inset-top)); }
 }
-.news { margin: 8px 0; padding: 0 12px 4px; border: 2px solid var(--chord); border-radius: 12px; }
-.news h2 { flex: 1; margin: 0; font-size: 18px; }
-#closenews { min-width: 48px; min-height: 48px; font-size: 28px; }
 #alertson { width: 100%; }

@@ -238,7 +238,7 @@ async function showSongs() {
   screen(`<header><div class="bar"><h1>Songs</h1><button type="button" id="update">${syncing ? "Updating…" : "Update"}</button>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" value="${esc(query)}"></header>
     ${prefs.get("member") ? `<h2>${esc(greeting(prefs.get("member")))}</h2>` : ""}
-    <div id="news"></div><div id="pins"></div><div id="next"></div>
+    <div id="pins"></div>
     ${problems.map((p) => `<p class="warn">${p}</p>`).join("")}
     <ul class="list" id="list"></ul>
     <p class="small" id="status" role="status">${last.at ? "Updated " + niceTime(last.at) : ""}</p>`);
@@ -407,27 +407,19 @@ const teamHref = (id) => `#/note-team/${encodeURIComponent(id)}`;
 
 const teamCards = (list, label) => list.map((n) => `<a class="team" href="${teamHref(n.id)}"><strong>${esc(n.title)}</strong><span class="small">${label} · ${esc(niceDate(n.date))}</span><span class="teamtext">${esc(n.text)}</span><span class="small">— ${esc(n.createdBy)}</span></a>`).join("");
 
-function newsBox() {
-  const unseen = prefs.get("code") ? team.unseen() : [];
-  if (!unseen.length) return "";
-  return `<section class="news" aria-label="New team notes" data-seen="${esc(unseen[0].createdAt)}">
-    <div class="bar"><h2>New team notes</h2><button type="button" id="closenews" aria-label="Close new team notes">×</button></div>
-    <ul class="list">${unseen.map((n) => `<li><a class="item two" data-news href="${teamHref(n.id)}"><strong>${esc(n.title)}</strong><span class="small">${esc(n.createdBy)}</span></a></li>`).join("")}</ul></section>`;
-}
 // Fills the note boxes only, so typing, focus and scroll stay.
 function drawTeam() {
-  const fill = (id, html) => { const box = document.getElementById(id); if (box) box.innerHTML = html(); };
-  fill("news", newsBox);
-  fill("pins", () => teamCards(team.pinned(), "Pinned"));
-  fill("next", () => teamCards(team.next(localDate(new Date())), "Team note"));
+  const pins = document.getElementById("pins");
+  if (pins) pins.innerHTML = teamCards(team.pinned(), "Pinned");
   showTeamList();
+  // The dot on the Notes tab: something new since Notes was last on screen.
+  let unseen = prefs.get("code") ? team.unseen() : [];
+  if (unseen.length && route()[0] === "notes") { team.markSeen(unseen[0].createdAt); unseen = []; }
+  const tab = document.querySelector('nav a[href="#/notes"]');
+  tab.classList.toggle("new", unseen.length > 0);
+  if (unseen.length) tab.setAttribute("aria-label", "Notes, new team notes");
+  else tab.removeAttribute("aria-label");
 }
-main.addEventListener("click", (e) => {
-  const box = e.target.closest("[data-news],#closenews")?.closest(".news");
-  if (!box) return;
-  team.markSeen(box.dataset.seen); // the box's own time: a newer note may have arrived since it was drawn
-  if (e.target.closest("#closenews")) drawTeam();
-});
 
 const dateItems = (entries) => entries.map((e) => `<li><a class="item" href="#/note/${e.date}">${esc(niceDate(e.date))}</a></li>`).join("");
 const teamItems = (entries) => entries.map((e) => `<li><a class="item two" href="${teamHref(e.id)}"><strong>${esc(e.title || "Untitled")}</strong><span class="small">${esc(niceDate(e.date))}${e.by ? " · " + esc(e.by) : ""}${e.draft ? " · Not posted" : ""}</span></a></li>`).join("");
@@ -439,14 +431,15 @@ function showTeamList() {
   const box = document.getElementById("team");
   if (!box) return;
   const { upcoming, past } = team.list(localDate(new Date()));
-  box.innerHTML = `<h2>Team notes</h2>${dateLists(teamItems, upcoming, past) || '<p class="small">No team notes yet.</p>'}<p class="small">Everyone can read team notes. Only the writer can change one${prefs.get("member") ? "" : ", on the same phone"}. Phones keep them for 30 days, pinned ones until they are unpinned.</p>`;
+  const pinned = teamCards(team.pinned(), "Pinned");
+  box.innerHTML = `<h2>Team notes</h2>${pinned}${dateLists(teamItems, upcoming, past) || (pinned ? "" : '<p class="small">No team notes yet.</p>')}<p class="small">Everyone can read team notes. Only the writer can change one${prefs.get("member") ? "" : ", on the same phone"}. Phones keep them for 30 days, pinned ones until they are unpinned.</p>`;
 }
 
 function showNotes() {
   const { upcoming, past } = notes.list(localDate(new Date()));
   const dated = (dates) => dates.map((date) => ({ date }));
   screen(`<header><div class="bar"><h1>Notes</h1>${themeButton}</div></header>
-    <div id="news"></div><div id="pins"></div><div id="alerts"></div>
+    <div id="alerts"></div>
     <form id="new" class="stack"><label for="date">Date</label><input type="date" id="date" required value="${localDate(new Date())}">
       <div class="switch"><button value="note-team">+ Team note</button><button value="note">+ My note</button></div></form>
     <div id="team"></div>
@@ -613,7 +606,6 @@ async function drawLive() {
 
 function showLive() {
   screen(`<header><div class="bar"><h1>Live</h1>${themeButton}</div></header>
-    <div id="news"></div>
     <form id="newset" class="stack"><label for="date">Date</label><input type="date" id="date" required value="${localDate(new Date())}">
       <input id="name" class="field" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)">
       <button class="main">+ New setlist</button><p id="said" role="status"></p></form>

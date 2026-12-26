@@ -67,18 +67,13 @@ export function createTeam(storage) {
     },
     key: (id) => storage.getItem("team:key:" + id),
     saveKey: (id, value) => write("team:key:" + id, value),
-    // Every note on the nearest date from today.
-    next(today) {
-      const coming = cached().filter((n) => !n.pinned && n.date >= today).sort(order);
-      return coming.filter((n) => n.date === coming[0].date);
-    },
     list(today) {
       const all = new Map(cached().map((n) => [n.id, { id: n.id, date: n.date, title: n.title, by: n.createdBy, createdAt: n.createdAt }]));
       for (const id of draftIds()) {
         const d = draft(id);
         if (d) all.set(id, { by: "", ...all.get(id), id, date: d.date, title: d.title, draft: true });
       }
-      // A pinned note has its own card, unless this phone still holds unposted text for it.
+      // A pinned note has its own card at the top, unless this phone still holds unposted text for it.
       const entries = [...all.values()].filter((e) => e.draft || !cached().find((n) => n.id === e.id)?.pinned).sort(order);
       return { upcoming: entries.filter((e) => e.date >= today), past: entries.filter((e) => e.date < today).reverse() };
     },
