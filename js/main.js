@@ -66,12 +66,10 @@ function drawBeat() {
   if (!button) return;
   const { running } = metronome;
   button.setAttribute("aria-pressed", running);
-  const beats = document.getElementById("beats"), bars = document.getElementById("bars");
-  const hide = !running && document.getElementById("panel").hidden;
+  const dots = document.getElementById("dots");
   // A count-in ends by itself, perhaps under a finger or a screen reader.
-  if (bars && ((!running && beats.contains(document.activeElement)) || (hide && bars.contains(document.activeElement)))) button.focus();
-  beats.hidden = !running;
-  if (bars) bars.hidden = hide;
+  if (!running && dots.contains(document.activeElement)) button.focus();
+  dots.hidden = !running;
   document.getElementById("band").hidden = !running || !beat.flash;
   for (const b of main.querySelectorAll("[data-beat]")) b.setAttribute("aria-pressed", beat[b.dataset.beat]);
   document.getElementById("beatnote").textContent = beatNote || (running && !Object.values(beat).includes(true) ? "Flash, Sound and Light are all off." : "");
@@ -88,6 +86,27 @@ main.addEventListener("click", (e) => {
   if (!beat.light) torch.off();
   else if (metronome.running) torch.on(); // does nothing if it is on already
   drawBeat();
+});
+// The options drop over the song. A tap anywhere else, or Escape, puts them away.
+function showBars(open) {
+  const bars = document.getElementById("bars");
+  if (!bars) return;
+  bars.hidden = !open;
+  document.getElementById("opts").setAttribute("aria-expanded", open);
+  if (!open) return;
+  document.getElementById("panel").hidden = true;
+  document.getElementById("aa").setAttribute("aria-expanded", false);
+}
+document.addEventListener("click", (e) => {
+  const bars = document.getElementById("bars");
+  if (!bars) return;
+  if (e.target.closest("#opts")) showBars(bars.hidden);
+  else if (!e.target.closest("#bars,#dots")) showBars(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || document.getElementById("bars")?.hidden !== false) return;
+  showBars(false);
+  document.getElementById("opts").focus();
 });
 const LOUD = ["silent", "normal", "loud"];
 function drawDots() {
@@ -114,8 +133,6 @@ main.addEventListener("change", (e) => {
   const name = e.target.dataset.bar, { value } = e.target;
   if (!name || !openSong) return;
   changeBar(name === "time" ? { time: value, levels: startLevels(value) } : { [name]: Number(value) });
-  if (name === "stop") beatNote = value === "0" ? "" : `Stops after ${value} bar${value === "1" ? "" : "s"}. To change this later, tap Aa.`;
-  drawBeat();
 });
 main.addEventListener("click", (e) => {
   const dot = e.target.closest("[data-dot]");
@@ -415,12 +432,12 @@ async function showSong(id, setId) {
   const hasBeat = tempo(song.bpm) !== null;
   const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
   const pick = (name, label, values, text = String) => `<label><span class="small">${label}</span><select data-bar="${name}">${values.map((v) => `<option value="${v}"${v === openSong.bar[name] ? " selected" : ""}>${text(v)}</option>`).join("")}</select></label>`;
-  const bars = !hasBeat ? "" : `<div id="bars" hidden><div class="picks">${pick("time", "Time", TIMES)}${pick("split", "Between beats", SPLITS, (n) => (n === 1 ? "None" : String(n)))}${pick("stop", "Stop after", STOPS, (n) => (n ? `${n} bar${n === 1 ? "" : "s"}` : "Never"))}</div><div id="dots" role="group" aria-label="Beats"></div></div>`;
+  const bars = !hasBeat ? "" : `<div id="dots" role="group" aria-label="Beats" hidden></div><div id="bars" role="group" aria-label="Metronome options" hidden><div class="options" id="beats" role="group" aria-label="Metronome">${choice("beat", "flash", "Flash")}${choice("beat", "sound", "Sound")}${choice("beat", "light", "Light")}</div><div class="picks">${pick("time", "Time", TIMES)}${pick("split", "Between beats", SPLITS, (n) => (n === 1 ? "None" : String(n)))}${pick("stop", "Stop after", STOPS, (n) => (n ? `${n} bar${n === 1 ? "" : "s"}` : "Never"))}</div></div>`;
   screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead"><div class="bar">${back}<h1>${esc(song.title)}</h1>
       <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}</div>
     <div class="small">${esc([place, song.keyLine, song.subtitle].filter(Boolean).join(" · "))}</div>
-    <div class="views"><div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>${!hasBeat ? "" : `<div class="switch"><button type="button" id="beat" aria-pressed="false" aria-label="♩ ${song.bpm}, metronome">♩ ${song.bpm}</button></div>`}</div>
-    <div class="options" id="beats" role="group" aria-label="Metronome" hidden>${choice("beat", "flash", "Flash")}${choice("beat", "sound", "Sound")}${choice("beat", "light", "Light")}</div><div class="small" id="beatnote" role="status"></div>${bars}
+    <div class="views"><div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>${!hasBeat ? "" : `<div class="switch"><button type="button" id="beat" aria-pressed="false" aria-label="♩ ${song.bpm}, metronome">♩ ${song.bpm}</button><button type="button" id="opts" aria-expanded="false" aria-controls="bars" aria-label="Metronome options">▾</button></div>`}</div>
+    ${bars}<div class="small" id="beatnote" role="status"></div>
     <div id="panel" hidden><div class="options" role="group" aria-label="Text size">${SIZES.map((s) => choice("size", s)).join("")}</div>
       <div class="options" role="group" aria-label="Chords as">${choice("letters", "off", "Numbers")}${choice("letters", "on", "Letters")}</div>
       <div class="options" role="group" aria-label="Key" id="keys">${KEYS.map((k) => choice("key", k)).join("")}</div></div>
@@ -434,8 +451,6 @@ async function showSong(id, setId) {
     const panel = document.getElementById("panel");
     panel.hidden = !panel.hidden;
     e.currentTarget.setAttribute("aria-expanded", !panel.hidden);
-    drawBeat();
-    if (!panel.hidden) panel.scrollIntoView({ block: "nearest" }); // the header itself scrolls on a small phone
   });
 }
 
