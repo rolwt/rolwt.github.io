@@ -554,12 +554,14 @@ async function drawLive() {
 
 function showLive() {
   screen(`<header><div class="bar"><h1>Live</h1>${themeButton}</div></header>
+    <div id="news"></div>
     <form id="newset" class="stack"><label for="date">Date</label><input type="date" id="date" required value="${localDate(new Date())}">
       <input id="name" class="field" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)">
       <button class="main">+ New setlist</button><p id="said" role="status"></p></form>
     <div id="sets"></div>
     <p class="small">Setlists stay on this phone only. Their songs work without a connection until 30 days after the date.</p>`);
   drawLive();
+  drawTeam();
   on("newset", "submit", (e) => {
     e.preventDefault();
     const set = { id: crypto.randomUUID(), date: document.getElementById("date").value, name: document.getElementById("name").value.trim(), songs: [] };
