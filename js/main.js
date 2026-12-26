@@ -1,10 +1,11 @@
-import { SCRIPT_URL } from "../config.js";
+import { SCRIPT_URL, ALERT_KEY } from "../config.js";
 import { parseSong } from "./parse-song.js";
 import { renderSong, escapeHtml as esc, matches } from "./render-song.js";
 import { createNotes, createTeam, localDate, cutoff, greeting } from "./notes.js";
 import { createSetlists, songStatus } from "./setlists.js";
 import { openSongsDb } from "./songs-db.js";
-import { syncSongs, fetchSong, tidy, postToScript } from "./sync.js";
+import { syncSongs, fetchSong, fetchNotes, tidy, postToScript } from "./sync.js";
+import { alertState } from "./alerts.js";
 import { createWakeLock } from "./wake-lock.js";
 import { KEYS, toLetters } from "./letters.js";
 import { toPreview, previewToHtml } from "./import-song.js";
@@ -78,10 +79,11 @@ async function getSong(id) {
 }
 
 // Team notes and whose they are arrive together, so the two never disagree.
-function keepTeam(shared, member = "") {
+function keepTeam(shared, member = "", admin = false) {
   if (!Array.isArray(shared)) return;
   team.replace(shared, cutoff());
   prefs.set("member", member);
+  prefs.set("admin", admin ? "1" : "");
 }
 
 // One update at a time; an open song is never redrawn.
@@ -96,8 +98,8 @@ function update(code = prefs.get("code"), onProgress = () => {}) {
       onProgress: (done, total) => { onProgress(done, total); const s = document.getElementById("status"); if (s) s.textContent = `${done} of ${total} songs`; },
     });
     const last = state();
-    const { notes: shared, songs, member, ...rest } = result;
-    if (before === posted && prefs.get("code")) keepTeam(shared, member);
+    const { notes: shared, songs, member, admin, ...rest } = result;
+    if (before === posted && prefs.get("code")) keepTeam(shared, member, admin);
     if (songs?.length) {
       prefs.set("synced", "1");
       prefs.set("titles", JSON.stringify(songs));
@@ -107,7 +109,7 @@ function update(code = prefs.get("code"), onProgress = () => {}) {
     if (result.status === "ok") prefs.set("lastSync", JSON.stringify({ ...rest, at: Date.now() }));
     else prefs.set("lastSync", JSON.stringify({ ...last, status: result.status }));
     return result;
-  })().finally(() => { syncing = null; if (!prefs.get("code")) return; if (route()[0] === "songs") showSongs(); if (route()[0] === "live") drawLive(); if (route()[0] === "live" && route()[1]) drawSetlist(); if (route()[0] === "notes") showTeamList(); if (route()[0] === "note-team" && !document.getElementById("post")) showTeamNote(route()[1], route()[2]); });
+  })().finally(() => { syncing = null; if (!prefs.get("code")) return; if (route()[0] === "songs") showSongs(); if (route()[0] === "live") drawLive(); if (route()[0] === "live" && route()[1]) drawSetlist(); drawTeam(); if (route()[0] === "note-team" && !document.getElementById("post")) showTeamNote(route()[1], route()[2]); });
   return syncing;
 }
 
@@ -158,8 +160,9 @@ function showSetup() {
     go.disabled = false;
     if (result?.status === "ok") {
       prefs.set("code", code);
-      keepTeam(result.notes, result.member);
+      keepTeam(result.notes, result.member, result.admin);
       navigator.storage?.persist?.();
+      resendAlert();
       return showSongs();
     }
     status.textContent = result?.status === "bad-code" ? "That password did not work. Check it and try again."
@@ -184,7 +187,7 @@ async function showSongs() {
   screen(`<header><div class="bar"><h1>Songs</h1><button type="button" id="update">${syncing ? "Updating…" : "Update"}</button>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" value="${esc(query)}"></header>
     ${prefs.get("member") ? `<h2>${esc(greeting(prefs.get("member")))}</h2>` : ""}
-    ${nextTeamNote()}
+    <div id="news"></div><div id="pins"></div><div id="next"></div>
     ${problems.map((p) => `<p class="warn">${p}</p>`).join("")}
     <ul class="list" id="list"></ul>
     <p class="small" id="status" role="status">${last.at ? "Updated " + niceTime(last.at) : ""}</p>`);
@@ -194,6 +197,7 @@ async function showSongs() {
       || `<li>${songs.length ? "No songs match." : "No songs yet. Tap Update."}</li>`;
   };
   list();
+  drawTeam();
   const search = document.getElementById("search");
   if (typing) { search.focus(); search.setSelectionRange(query.length, query.length); }
   search.addEventListener("input", () => { query = search.value; list(); });
@@ -342,9 +346,29 @@ const dayShape = /^\d{4}-\d{2}-\d{2}$/;
 const byline = (n) => `— ${n.createdBy}, ${niceTime(Date.parse(n.createdAt))}` + (n.revisedAt ? ` · Edited ${niceTime(Date.parse(n.revisedAt))}` : "");
 const teamHref = (id) => `#/note-team/${encodeURIComponent(id)}`;
 
-function nextTeamNote() {
-  return team.next(localDate(new Date())).map((n) => `<a class="team" href="${teamHref(n.id)}"><strong>${esc(n.title)}</strong><span class="small">Team note · ${esc(niceDate(n.date))}</span><span class="teamtext">${esc(n.text)}</span><span class="small">— ${esc(n.createdBy)}</span></a>`).join("");
+const teamCards = (list, label) => list.map((n) => `<a class="team" href="${teamHref(n.id)}"><strong>${esc(n.title)}</strong><span class="small">${label} · ${esc(niceDate(n.date))}</span><span class="teamtext">${esc(n.text)}</span><span class="small">— ${esc(n.createdBy)}</span></a>`).join("");
+
+function newsBox() {
+  const unseen = prefs.get("code") ? team.unseen() : [];
+  if (!unseen.length) return "";
+  return `<section class="news" aria-label="New team notes" data-seen="${esc(unseen[0].createdAt)}">
+    <div class="bar"><h2>New team notes</h2><button type="button" id="closenews" aria-label="Close new team notes">×</button></div>
+    <ul class="list">${unseen.map((n) => `<li><a class="item two" data-news href="${teamHref(n.id)}"><strong>${esc(n.title)}</strong><span class="small">${esc(n.createdBy)}</span></a></li>`).join("")}</ul></section>`;
 }
+// Fills the note boxes only, so typing, focus and scroll stay.
+function drawTeam() {
+  const fill = (id, html) => { const box = document.getElementById(id); if (box) box.innerHTML = html(); };
+  fill("news", newsBox);
+  fill("pins", () => teamCards(team.pinned(), "Pinned"));
+  fill("next", () => teamCards(team.next(localDate(new Date())), "Team note"));
+  showTeamList();
+}
+main.addEventListener("click", (e) => {
+  const box = e.target.closest("[data-news],#closenews")?.closest(".news");
+  if (!box) return;
+  team.markSeen(box.dataset.seen); // the box's own time: a newer note may have arrived since it was drawn
+  if (e.target.closest("#closenews")) drawTeam();
+});
 
 const dateItems = (entries) => entries.map((e) => `<li><a class="item" href="#/note/${e.date}">${esc(niceDate(e.date))}</a></li>`).join("");
 const teamItems = (entries) => entries.map((e) => `<li><a class="item two" href="${teamHref(e.id)}"><strong>${esc(e.title || "Untitled")}</strong><span class="small">${esc(niceDate(e.date))}${e.by ? " · " + esc(e.by) : ""}${e.draft ? " · Not posted" : ""}</span></a></li>`).join("");
@@ -356,20 +380,22 @@ function showTeamList() {
   const box = document.getElementById("team");
   if (!box) return;
   const { upcoming, past } = team.list(localDate(new Date()));
-  box.innerHTML = `<h2>Team notes</h2>${dateLists(teamItems, upcoming, past) || '<p class="small">No team notes yet.</p>'}<p class="small">Everyone can read team notes. Only the writer can change one${prefs.get("member") ? "" : ", on the same phone"}. Phones keep them for 30 days.</p>`;
+  box.innerHTML = `<h2>Team notes</h2>${dateLists(teamItems, upcoming, past) || '<p class="small">No team notes yet.</p>'}<p class="small">Everyone can read team notes. Only the writer can change one${prefs.get("member") ? "" : ", on the same phone"}. Phones keep them for 30 days, pinned ones until they are unpinned.</p>`;
 }
 
 function showNotes() {
   const { upcoming, past } = notes.list(localDate(new Date()));
   const dated = (dates) => dates.map((date) => ({ date }));
   screen(`<header><div class="bar"><h1>Notes</h1>${themeButton}</div></header>
+    <div id="news"></div><div id="pins"></div><div id="alerts"></div>
     <form id="new" class="stack"><label for="date">Date</label><input type="date" id="date" required value="${localDate(new Date())}">
       <div class="switch"><button value="note-team">+ Team note</button><button value="note">+ My note</button></div></form>
     <div id="team"></div>
     <h2>My notes</h2>
     ${dateLists(dateItems, dated(upcoming), dated(past)) || '<p class="small">No notes yet.</p>'}
     <p class="small">My notes stay on this phone only. Removing the app erases them.</p>`);
-  showTeamList();
+  drawTeam();
+  drawAlerts();
   on("new", "submit", (e) => {
     e.preventDefault();
     const date = document.getElementById("date").value;
@@ -399,13 +425,17 @@ function showTeamNote(id, date, message = "") {
   if (note && !team.canChange(id, member)) {
     if (draft && moveDraft(id, day)) return;
     const unsavedText = draft ? `<p class="warn">Your unposted text could not be moved. Copy it now.</p><p class="teamtext">${esc(draft.text)}</p>` : "";
-    return screen(`${header(niceDate(day))}<h2 class="title">${esc(note.title)}</h2><p class="teamtext">${esc(note.text)}</p><p class="small">${esc(byline(note))}</p>${unsavedText}`);
+    screen(`${header(niceDate(day))}<h2 class="title">${esc(note.title)}</h2><p class="teamtext">${esc(note.text)}</p><p class="small">${esc(byline(note))}</p>${unsavedText}
+      ${prefs.get("admin") ? `<div class="stack">${pinButton(note)}<button type="button" id="adminerase">Erase note</button></div><p id="said" role="status">${esc(message)}</p>` : ""}`);
+    on("pin", "click", () => manageNote(id, date, note.pinned ? "unpin" : "pin"));
+    on("adminerase", "click", () => { if (confirm("Erase this note for everyone?")) manageNote(id, date, "erase"); });
+    return;
   }
   screen(`${header(niceDate(day))}
     <form id="post" class="stack"><label for="title">Title</label><input id="title" class="field" maxlength="80">
     <label for="text">Note</label><textarea id="text" class="short" placeholder="Announcement, line-up, rehearsal time…"></textarea>
     ${member ? `<p class="small">Signed: ${esc(member)}</p>` : '<label for="who">Your name</label><input id="who" class="field" maxlength="40" autocomplete="name">'}
-    <button id="send">Post for everyone</button>${note ? '<button type="button" id="erase">Erase note</button>' : ""}<p id="said" role="status"></p></form>`);
+    <button id="send">Post for everyone</button>${note ? '<button type="button" id="erase">Erase note</button>' : ""}${note && prefs.get("admin") ? pinButton(note) : ""}<p id="said" role="status"></p></form>`);
   const title = document.getElementById("title"), text = document.getElementById("text"), who = document.getElementById("who");
   const said = document.getElementById("said"), buttons = [...document.querySelectorAll("#post button")];
   title.value = draft?.title ?? note?.title ?? "";
@@ -434,7 +464,7 @@ function showTeamNote(id, date, message = "") {
     let reply = null;
     try { reply = await postToScript(SCRIPT_URL, { code: prefs.get("code"), note: { id, rev, key: secret, date: day, title: erase ? "" : heading, author: name, text: erase ? "" : body } }); } catch {}
     if (!prefs.get("code")) return; // signed out while posting
-    if (Array.isArray(reply?.notes)) { keepTeam(reply.notes, reply.member); posted++; }
+    if (Array.isArray(reply?.notes)) { keepTeam(reply.notes, reply.member, reply.admin); posted++; }
     const ok = reply?.saved === id, now = team.draft(id);
     if (ok && now && (erase || (now.title.trim() === heading && now.text === body))) team.removeDraft(id);
     if (route()[0] !== "note-team" || route()[1] !== id) return;
@@ -448,6 +478,24 @@ function showTeamNote(id, date, message = "") {
   };
   on("post", "submit", (e) => { e.preventDefault(); post(false); });
   on("erase", "click", () => { if (confirm("Erase this note for everyone?")) post(true); });
+  on("pin", "click", () => manageNote(id, date, note.pinned ? "unpin" : "pin"));
+}
+
+const pinButton = (note) => `<button type="button" id="pin">${note.pinned ? "Unpin" : "Pin to top"}</button>`;
+// The script checks the admin mark again; these buttons only ask.
+async function manageNote(id, date, act) {
+  const said = document.getElementById("said"), buttons = [...main.querySelectorAll("#pin,#adminerase,#post button")];
+  for (const b of buttons) b.disabled = true;
+  said.textContent = { pin: "Pinning…", unpin: "Unpinning…", erase: "Erasing…" }[act];
+  let reply = null;
+  try { reply = await post({ code: prefs.get("code"), manage: { id, act } }); } catch {}
+  if (!prefs.get("code")) return;
+  if (Array.isArray(reply?.notes)) { keepTeam(reply.notes, reply.member, reply.admin); posted++; }
+  if (route()[0] !== "note-team" || route()[1] !== id) return;
+  if (reply?.ok) return act === "erase" ? void (location.hash = "#/notes") : showTeamNote(id, date, act === "pin" ? "Pinned for everyone." : "Unpinned.");
+  for (const b of buttons) b.disabled = false;
+  said.textContent = reply?.error === "not-admin" ? "Only an admin can do this." : reply?.error === "gone" ? "This note was already erased."
+    : reply?.error === "bad-code" ? REFUSED : reply ? "Not done. Try again shortly." : "Not done. Try again when online.";
 }
 
 function showNote(date) {
@@ -736,6 +784,71 @@ function show() {
   else showSongs();
 }
 
+let asking = false;
+// Notes only. It fills the note boxes and never redraws a screen someone may be typing in.
+async function refreshNotes(alert = "") {
+  const code = prefs.get("code"), before = posted, old = localStorage.getItem("team:notes");
+  if (!code || (asking && !alert)) return null;
+  asking = true;
+  const reply = await fetchNotes({ post, code, alert });
+  asking = false;
+  if (!reply || before !== posted || code !== prefs.get("code")) return reply;
+  posted++; // a song update that began earlier must not put older notes back
+  keepTeam(reply.notes, reply.member, reply.admin);
+  if (localStorage.getItem("team:notes") !== old) drawTeam();
+  return reply;
+}
+setInterval(() => { if (document.visibilityState === "visible") refreshNotes(); }, 60000);
+navigator.serviceWorker?.addEventListener("message", (e) => {
+  if (e.data === "notes") refreshNotes();
+  // Pasted text on the import screen is not saved anywhere, so a tap does not leave it.
+  if (e.data === "open-notes" && route()[0] !== "live-import") { location.hash = "#/notes"; refreshNotes(); }
+});
+
+// ---- alerts ----
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const subscription = async () => (await (await navigator.serviceWorker.ready).pushManager.getSubscription());
+const appKey = () => Uint8Array.from(atob(ALERT_KEY.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+
+async function drawAlerts(said) {
+  if (!prefs.get("member")) return;
+  const permission = canPush() ? Notification.permission : "default";
+  const on = canPush() && permission === "granted" && (await subscription())?.endpoint === prefs.get("alerts");
+  const box = document.getElementById("alerts");
+  if (!box) return;
+  const state = alertState({ supported: canPush(), installed: installed(), permission, on,
+    iphone: /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) });
+  box.innerHTML = `${state.button ? '<button type="button" class="main" id="alertson">Turn on alerts</button>' : ""}<p class="small" id="alertsaid" role="status">${esc(said ?? state.text)}</p>`;
+}
+async function turnOnAlerts(button) {
+  const asked = Notification.requestPermission(); // before any await, or an iPhone refuses
+  button.disabled = true;
+  const say = (text) => { const el = document.getElementById("alertsaid"); if (el) el.textContent = text; };
+  say("Turning on…");
+  try {
+    const answer = await asked;
+    if (answer === "denied") return void drawAlerts();
+    if (answer !== "granted") return void drawAlerts("Alerts are still off. Tap again and choose Allow.");
+    const sub = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appKey() });
+    if ((await refreshNotes(sub.endpoint))?.alert !== true) throw new Error("not saved");
+    prefs.set("alerts", sub.endpoint);
+    drawAlerts("Alerts are on.");
+  } catch (e) {
+    console.warn(e);
+    say("Could not turn on alerts. Try again.");
+    button.disabled = false;
+  }
+}
+main.addEventListener("click", (e) => { const button = e.target.closest("#alertson"); if (button) turnOnAlerts(button); });
+// A phone follows whoever is logged in. Never asks for permission.
+async function resendAlert() {
+  try {
+    if (!canPush() || Notification.permission !== "granted") return;
+    const endpoint = (await subscription())?.endpoint;
+    if (endpoint && (await refreshNotes(endpoint))?.alert === true) prefs.set("alerts", endpoint);
+  } catch (e) { console.warn(e); }
+}
+
 addEventListener("hashchange", show);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") update(); });
 (async () => {
@@ -749,5 +862,6 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
   await tidyPhone();
   show();
   update();
+  resendAlert();
 })();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");

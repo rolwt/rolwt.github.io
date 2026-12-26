@@ -95,3 +95,7 @@ input[type="file"] { padding: 10px; }
   body:has(.songhead) main:has(.turn) { padding-bottom: 56px; }
   #song section { scroll-margin-top: 8px; }
 }
+.news { margin: 8px 0; padding: 0 12px 4px; border: 2px solid var(--chord); border-radius: 12px; }
+.news h2 { flex: 1; margin: 0; font-size: 18px; }
+#closenews { min-width: 48px; min-height: 48px; font-size: 28px; }
+#alertson { width: 100%; }
