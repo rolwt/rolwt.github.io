@@ -57,3 +57,13 @@ input.field { width: 100%; padding: 0 12px; border: 1px solid var(--line); backg
 .item.two > *, .team > * { display: block; }
 .title { overflow-wrap: anywhere; }
 .mark { margin-left: auto; padding-left: 8px; white-space: nowrap; }
+button.main, a.main { justify-content: center; text-align: center; background: var(--text); color: var(--bg); font-weight: 700; }
+ol.list { padding: 0; }
+.edit { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.edit .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.edit .name > * { display: block; }
+button:disabled { opacity: 0.4; }
+.turn { position: fixed; left: 0; right: 0; bottom: calc(65px + env(safe-area-inset-bottom)); display: flex; gap: 8px; padding: 8px 16px; background: var(--bg); z-index: 3; }
+.turn > * { flex: 1; }
+.turn .item { justify-content: center; min-height: 56px; margin: 0; font-weight: 700; }
+main:has(.turn) { padding-bottom: 96px; }

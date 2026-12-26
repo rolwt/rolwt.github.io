@@ -22,7 +22,7 @@ const unsaved = new Map();
 const setlists = createSetlists(localStorage);
 const visited = new Map(); // songs opened but in no setlist, until the app closes
 const dbReady = openSongsDb();
-let syncing = null, query = "", openNote = null, openSong = null;
+let syncing = null, query = "", openNote = null, openSong = null, editing = null;
 
 const wake = createWakeLock({ navigator, document, onState(state) {
   const el = document.getElementById("wake");
@@ -95,7 +95,7 @@ function update(code = prefs.get("code"), onProgress = () => {}) {
     if (result.status === "ok") prefs.set("lastSync", JSON.stringify({ ...rest, at: Date.now() }));
     else prefs.set("lastSync", JSON.stringify({ ...last, status: result.status }));
     return result;
-  })().finally(() => { syncing = null; if (!prefs.get("code")) return; if (route()[0] === "songs") showSongs(); if (route()[0] === "notes") showTeamList(); if (route()[0] === "note-team" && !document.getElementById("post")) showTeamNote(route()[1], route()[2]); });
+  })().finally(() => { syncing = null; if (!prefs.get("code")) return; if (route()[0] === "songs") showSongs(); if (route()[0] === "live") drawLive(); if (route()[0] === "live" && route()[1]) drawSetlist(); if (route()[0] === "notes") showTeamList(); if (route()[0] === "note-team" && !document.getElementById("post")) showTeamNote(route()[1], route()[2]); });
   return syncing;
 }
 
@@ -216,7 +216,7 @@ function fitColumns() {
   body.classList.remove("two");
   fitChords(body);
   if (innerWidth < 900) return;
-  const room = innerHeight - body.getBoundingClientRect().top - scrollY - 72;
+  const room = innerHeight - body.getBoundingClientRect().top - scrollY - 72 - (main.querySelector(".turn")?.offsetHeight ?? 0);
   if (body.scrollHeight <= room) return;
   body.classList.add("two");
   fitChords(body);
@@ -249,15 +249,27 @@ const songProblem = {
   error: "Could not get this song. Try again shortly.",
 };
 
-async function showSong(id) {
+// The Previous and Next bar for a song opened from a setlist, and its place in it.
+function inSetlist(id, setId) {
+  const songs = setlists.get(setId)?.songs ?? [];
+  const at = songs.findIndex((s) => s.id === id);
+  if (at < 0) return { turn: "", place: "" };
+  const link = (song, label) => song ? `<a class="item" href="#/song/${encodeURIComponent(song.id)}/${encodeURIComponent(setId)}">${label}</a>` : "<span></span>";
+  return { turn: `<div class="turn">${link(songs[at - 1], "‹ Previous")}${link(songs[at + 1], "Next ›")}</div>`, place: `${at + 1} of ${songs.length}` };
+}
+
+async function showSong(id, setId) {
   if (!prefs.get("code")) return showSetup();
-  const here = () => route()[0] === "song" && route()[1] === id;
+  const here = () => route()[0] === "song" && route()[1] === id && route()[2] === (setId ?? "");
+  const { turn, place } = setId ? inSetlist(id, setId) : { turn: "", place: "" };
   let stored = await (await dbReady).get(id) ?? visited.get(id);
   if (!here()) return;
-  const back = '<a class="back" href="#/songs" aria-label="Back to songs">‹</a>';
+  const back = place ? `<a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">‹</a>`
+    : '<a class="back" href="#/songs" aria-label="Back to songs">‹</a>';
   if (!stored) {
     const title = titles().find((s) => s.id === id)?.title ?? "Song";
-    screen(`<header><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>`);
+    screen(`<header><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>${turn}`);
+    if (id.startsWith("import-")) return void (document.getElementById("loading").textContent = "This imported song is no longer on this phone.");
     const { status, song: got } = await getSong(id);
     if (!here()) return;
     if (status !== "ok") {
@@ -265,7 +277,7 @@ async function showSong(id) {
       box.textContent = songProblem[status];
       if (status !== "gone" && status !== "bad-code") {
         box.insertAdjacentHTML("afterend", '<button type="button" id="again">Try again</button>');
-        on("again", "click", () => showSong(id));
+        on("again", "click", () => showSong(id, setId));
       }
       return;
     }
@@ -276,13 +288,13 @@ async function showSong(id) {
   const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
   screen(`<header><div class="bar">${back}<h1>${esc(song.title)}</h1>
       <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}</div>
-    <div class="small">${esc([song.keyLine, song.subtitle].filter(Boolean).join(" · "))}</div>
+    <div class="small">${esc([place, song.keyLine, song.subtitle].filter(Boolean).join(" · "))}</div>
     <div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>
     <div id="panel" hidden><div class="options" role="group" aria-label="Text size">${SIZES.map((s) => choice("size", s)).join("")}</div>
       <div class="options" role="group" aria-label="Chords as">${choice("letters", "off", "Numbers")}${choice("letters", "on", "Letters")}</div>
       <div class="options" role="group" aria-label="Key" id="keys">${KEYS.map((k) => choice("key", k)).join("")}</div></div>
     <div class="small" id="wake" role="status"></div></header>
-    <div id="song"></div>`);
+    <div id="song"></div>${turn}`);
   drawSong();
   wake.enable();
   on("aa", "click", (e) => {
@@ -429,6 +441,161 @@ function showNote(date) {
   });
 }
 
+const setName = (set) => set.name || niceDate(set.date);
+const isCurrent = (set) => set.date >= cutoff();
+const storageFull = "Not saved. This phone's storage is full.";
+const say = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+async function phoneSongs() {
+  return { saved: new Set((await (await dbReady).all()).map((s) => s.id)), listed: new Set(titles().map((s) => s.id)) };
+}
+const missing = (set, have) => set.songs.filter((s) => songStatus(s, { ...have, current: isCurrent(set) })).length;
+const usedElsewhere = (songId, setId) => Object.values(setlists.list("")).flat().some((s) => s.id !== setId && s.songs.some((x) => x.id === songId));
+// Imports in no setlist are deleted; downloads are tidied by the usual rule.
+async function removeUnused(entries) {
+  const db = await dbReady;
+  for (const e of entries) if (e.imported && !setlists.uses(e.id)) await db.remove(e.id);
+  await tidyPhone();
+}
+
+async function drawLive() {
+  if (!document.getElementById("sets")) return;
+  const have = await phoneSongs();
+  const box = document.getElementById("sets");
+  if (!box) return;
+  const items = (sets) => sets.map((s) => {
+    const n = missing(s, have);
+    return `<li><a class="item two" href="#/live/${encodeURIComponent(s.id)}"><strong>${esc(setName(s))}</strong><span class="small">${esc(niceDate(s.date))} · ${s.songs.length} song${s.songs.length === 1 ? "" : "s"}${n ? ` · ${n} not saved` : ""}</span></a></li>`;
+  }).join("");
+  const { upcoming, past } = setlists.list(localDate(new Date()));
+  box.innerHTML = dateLists(items, upcoming, past) || '<p class="small">No setlists yet.</p>';
+}
+
+function showLive() {
+  screen(`<header><div class="bar"><h1>Live</h1>${themeButton}</div></header>
+    <form id="newset" class="stack"><label for="date">Date</label><input type="date" id="date" required value="${localDate(new Date())}">
+      <input id="name" class="field" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)">
+      <button class="main">+ New setlist</button><p id="said" role="status"></p></form>
+    <div id="sets"></div>
+    <p class="small">Setlists stay on this phone only. Their songs work without a connection until 30 days after the date.</p>`);
+  drawLive();
+  on("newset", "submit", (e) => {
+    e.preventDefault();
+    const set = { id: crypto.randomUUID(), date: document.getElementById("date").value, name: document.getElementById("name").value.trim(), songs: [] };
+    if (setlists.save(set)) location.hash = "#/live/" + set.id; else say("said", storageFull);
+  });
+}
+
+async function drawSetlist() {
+  const id = route()[1];
+  if (!document.getElementById("rows")) return;
+  const have = await phoneSongs();
+  const set = setlists.get(id), rows = document.getElementById("rows");
+  if (!rows || !set || route()[1] !== id) return;
+  const names = new Map(titles().map((s) => [s.id, s.title]));
+  const n = missing(set, have), edit = editing === id;
+  const offline = state().status === "offline" ? " No connection." : "";
+  say("status", !set.songs.length ? "" : !n ? (set.songs.length === 1 ? "1 song saved" : `All ${set.songs.length} songs saved`)
+    : !isCurrent(set) ? "Over 30 days old. Songs need a connection." : `${n} not saved yet.${offline}`);
+  document.getElementById("retry").hidden = !n || !isCurrent(set);
+  document.getElementById("retry").textContent = "Try again";
+  rows.innerHTML = set.songs.map((s, i) => {
+    const title = names.get(s.id) ?? s.title;
+    const note = [s.imported ? "Imported" : "", songStatus(s, { ...have, current: isCurrent(set) })].filter(Boolean).join(" · ");
+    const text = `<strong>${i + 1}. ${esc(title)}</strong><span class="small">${esc(note)}</span>`;
+    const data = `data-song="${esc(s.id)}"`;
+    return edit
+      ? `<li class="edit"><span class="name">${text}</span><button type="button" data-move="-1" ${data} aria-label="Move ${esc(title)} up"${i ? "" : " disabled"}>↑</button><button type="button" data-move="1" ${data} aria-label="Move ${esc(title)} down"${i < set.songs.length - 1 ? "" : " disabled"}>↓</button><button type="button" data-drop ${data} aria-label="Remove ${esc(title)}">Remove</button></li>`
+      : `<li><a class="item two" href="#/song/${encodeURIComponent(s.id)}/${encodeURIComponent(id)}">${text}</a></li>`;
+  }).join("") || '<li class="small">No songs yet. Tap + Add song.</li>';
+}
+
+function showSetlist(id) {
+  const set = setlists.get(id);
+  if (!set) return void (location.hash = "#/live");
+  const to = encodeURIComponent(id);
+  screen(`<header><div class="bar"><a class="back" href="#/live" aria-label="Back to setlists">‹</a><h1>${esc(setName(set))}</h1>
+      <button type="button" id="edit" aria-pressed="${editing === id}">${editing === id ? "Done" : "Edit"}</button>${themeButton}</div>
+    <div class="small">${set.name ? esc(niceDate(set.date)) : ""}</div></header>
+    <p class="small" id="status" role="status"></p><button type="button" id="retry" hidden>Try again</button>
+    <ol class="list" id="rows"></ol>
+    <div class="stack"><a class="item main" href="#/live-add/${to}">+ Add song</a></div>
+    <details><summary>Setlist options</summary><form id="change" class="stack">
+      <input type="date" id="date" aria-label="Date" required value="${set.date}">
+      <input id="name" class="field" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)">
+      <button>Save</button><button type="button" id="delete">Delete setlist</button><p id="said" role="status"></p></form></details>`);
+  document.getElementById("name").value = set.name;
+  drawSetlist();
+  on("edit", "click", () => { editing = editing === id ? null : id; showSetlist(id); });
+  on("retry", "click", (e) => { e.target.textContent = "Updating…"; update(); });
+  on("rows", "click", async (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const songId = b.dataset.song, step = b.dataset.move;
+    if (step) {
+      if (!setlists.move(id, songId, Number(step))) return say("status", storageFull);
+      await drawSetlist();
+      const again = [...document.querySelectorAll("#rows [data-move]")].filter((x) => x.dataset.song === songId);
+      (again.find((x) => x.dataset.move === step && !x.disabled) ?? again.find((x) => !x.disabled))?.focus();
+      return;
+    }
+    const entry = setlists.get(id).songs.find((s) => s.id === songId);
+    const lost = entry.imported && !usedElsewhere(songId, id);
+    if (!confirm(lost ? "This imported song will be lost for good. Remove it?" : `Remove “${entry.title}” from this setlist?`)) return;
+    if (!setlists.drop(id, songId)) return say("status", storageFull);
+    await removeUnused([entry]);
+    drawSetlist();
+  });
+  on("change", "submit", async (e) => {
+    e.preventDefault();
+    const now = setlists.get(id), date = document.getElementById("date").value;
+    if (!setlists.save({ ...now, date, name: document.getElementById("name").value.trim() })) return say("said", storageFull);
+    if (date !== now.date) { await tidyPhone(); update(); }
+    showSetlist(id);
+  });
+  on("delete", "click", async () => {
+    const now = setlists.get(id);
+    const lost = now.songs.some((s) => s.imported && !usedElsewhere(s.id, id));
+    if (!confirm("Delete this setlist?" + (lost ? " Imported songs in it are lost for good." : ""))) return;
+    if (!setlists.remove(id)) return say("said", storageFull);
+    await removeUnused(now.songs);
+    location.hash = "#/live";
+  });
+}
+
+async function showAdd(setId) {
+  const set = setlists.get(setId);
+  if (!set) return void (location.hash = "#/live");
+  const db = await dbReady;
+  const imports = (await db.all()).filter((s) => s.imported);
+  if (route()[0] !== "live-add") return;
+  const songs = [...titles(), ...imports.map((s) => ({ id: s.id, title: s.title, imported: true }))].sort((a, b) => a.title.localeCompare(b.title));
+  const marks = new Map(set.songs.map((s) => [s.id, "✓ Added"]));
+  screen(`<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">‹</a><h1>Add song</h1>${themeButton}</div>
+    <input id="search" type="search" placeholder="Search songs" aria-label="Search songs"></header>
+    <ul class="list" id="list"></ul><p id="said" role="status"></p>`);
+  const search = document.getElementById("search");
+  const list = () => {
+    document.getElementById("list").innerHTML = songs.filter((s) => matches(s.title, search.value)).map((s) =>
+      `<li><button type="button" class="item" data-song="${esc(s.id)}">${esc(s.title)}<span class="small mark">${esc(marks.get(s.id) ?? (s.imported ? "Imported" : ""))}</span></button></li>`).join("")
+      || `<li>${songs.length ? "No songs match." : "No songs yet."}</li>`;
+  };
+  const mark = (id, text) => { marks.set(id, text); list(); };
+  list();
+  search.addEventListener("input", list);
+  on("list", "click", async (e) => {
+    const id = e.target.closest("button")?.dataset.song;
+    const song = songs.find((s) => s.id === id);
+    if (!song) return;
+    const added = setlists.add(setId, { id, title: song.title, ...(song.imported && { imported: true }) });
+    if (added === "there") return;
+    if (added === "failed") return say("said", storageFull);
+    mark(id, "Adding…");
+    let ready = !!await db.get(id);
+    if (!ready && !song.imported && isCurrent(set)) { await getSong(id); ready = !!await db.get(id); }
+    mark(id, ready || !isCurrent(set) ? "✓ Added" : "Added · not saved yet");
+  });
+}
+
 function route() {
   const [, name = "songs", arg = "", more = ""] = location.hash.split("/");
   return [name, decodeURIComponent(arg), decodeURIComponent(more)];
@@ -438,13 +605,18 @@ function show() {
   const [name, arg, more] = route();
   if (openNote && !unsaved.has(openNote)) notes.leave(openNote);
   openNote = openSong = null;
+  if (name !== "live" || arg !== editing) editing = null;
   if (name !== "song") wake.disable();
   for (const a of document.querySelectorAll("nav a")) {
-    const current = a.hash.startsWith("#/note") === name.startsWith("note");
+    const tab = name.startsWith("note") ? "#/notes" : name.startsWith("live") || (name === "song" && more) ? "#/live" : "#/songs";
+    const current = a.hash === tab;
     if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   scrollTo(0, 0);
-  if (name === "song") showSong(arg);
+  if (name === "song") showSong(arg, more);
+  else if (name.startsWith("live") && !prefs.get("code")) showSetup();
+  else if (name === "live") arg ? showSetlist(arg) : showLive();
+  else if (name === "live-add") showAdd(arg);
   else if (name === "notes") showNotes();
   else if (name === "note") showNote(arg);
   else if (name === "note-team") showTeamNote(arg, more);
