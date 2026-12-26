@@ -136,14 +136,14 @@ function showSetup() {
   screen(`<header><div class="bar"><h1>Songbook</h1>${themeButton}</div></header>
     <form id="form" class="stack"><label for="code">Your password</label>
     <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-    <button id="go">Get songs</button></form><p id="status" role="status"></p>`);
+    <button id="go">Log in</button></form><p id="status" role="status"></p>`);
   on("form", "submit", async (e) => {
     e.preventDefault();
     const code = document.getElementById("code").value.trim();
     const status = document.getElementById("status"), go = document.getElementById("go");
     if (!SCRIPT_URL) return void (status.textContent = "This app is not connected to the songs yet.");
     go.disabled = true;
-    status.textContent = "Getting songs…";
+    status.textContent = "Logging in…";
     await syncing; // an update still running with the old password must not answer for this one
     const result = await update(code);
     go.disabled = false;
