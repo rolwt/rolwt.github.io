@@ -1,6 +1,8 @@
 const PREFIX = "note:";
 export const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+export const greeting = (name, now = new Date()) => `Good ${now.getHours() < 12 ? "morning" : now.getHours() < 18 ? "afternoon" : "evening"}, ${name}`;
+
 // The oldest date whose downloaded copies stay on the phone: 30 days back.
 export const cutoff = (now = new Date()) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30));
 

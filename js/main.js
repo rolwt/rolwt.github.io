@@ -1,7 +1,7 @@
 import { SCRIPT_URL } from "../config.js";
 import { parseSong } from "./parse-song.js";
 import { renderSong, escapeHtml as esc, matches } from "./render-song.js";
-import { createNotes, createTeam, localDate, cutoff } from "./notes.js";
+import { createNotes, createTeam, localDate, cutoff, greeting } from "./notes.js";
 import { createSetlists, songStatus } from "./setlists.js";
 import { openSongsDb } from "./songs-db.js";
 import { syncSongs, fetchSong, tidy, postToScript } from "./sync.js";
@@ -174,6 +174,7 @@ async function showSongs() {
   const typing = document.activeElement?.id === "search";
   screen(`<header><div class="bar"><h1>Songs</h1><button type="button" id="update">${syncing ? "Updating…" : "Update"}</button>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" value="${esc(query)}"></header>
+    ${prefs.get("member") ? `<h2>${esc(greeting(prefs.get("member")))}</h2>` : ""}
     ${nextTeamNote()}
     ${problems.map((p) => `<p class="warn">${p}</p>`).join("")}
     <ul class="list" id="list"></ul>
