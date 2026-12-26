@@ -37,3 +37,18 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((saved) => saved ?? fetch(e.request)));
 });
+
+const windows = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
+self.addEventListener("push", (e) => e.waitUntil((async () => {
+  await self.registration.showNotification("Songbook", { body: "New team note", icon: "icons/icon-192.png", tag: "notes", renotify: true });
+  for (const w of await windows()) w.postMessage("notes");
+})()));
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const [open] = await windows();
+    if (!open) return self.clients.openWindow("./#/notes");
+    open.postMessage("open-notes");
+    return open.focus();
+  })());
+});

@@ -36,6 +36,9 @@ export function createTeam(storage) {
   const read = (key, fallback) => { try { return JSON.parse(storage.getItem(key)) ?? fallback; } catch { return fallback; } };
   const write = (key, value) => { try { storage.setItem(key, value); return true; } catch { return false; } };
   const held = new Map(); // drafts the phone could not store
+  const keep = (n, limit) => n.pinned || n.date >= limit; // pinned notes stay until unpinned
+  let seen = "";
+  const seenUpTo = () => { const saved = storage.getItem("team:seen") ?? ""; return saved > seen ? saved : seen; };
   const cached = () => read("team:notes", []);
   const stored = (prefix) => { const ids = []; for (let i = 0; i < storage.length; i++) if (storage.key(i).startsWith(prefix)) ids.push(storage.key(i).slice(prefix.length)); return ids; };
   const draftIds = () => [...new Set([...stored("team:draft:"), ...held.keys()])];
@@ -51,13 +54,22 @@ export function createTeam(storage) {
     draft, saveDraft, removeDraft,
     unsaved: () => held.size > 0,
     get: (id) => cached().find((n) => n.id === id),
-    replace: (notes, limit = "") => write("team:notes", JSON.stringify(notes.filter((n) => n.date >= limit))),
-    expire: (limit) => { if (cached().some((n) => n.date < limit)) write("team:notes", JSON.stringify(cached().filter((n) => n.date >= limit))); },
+    replace: (notes, limit = "") => write("team:notes", JSON.stringify(notes.filter((n) => keep(n, limit)))),
+    expire: (limit) => { if (cached().some((n) => !keep(n, limit))) write("team:notes", JSON.stringify(cached().filter((n) => keep(n, limit)))); },
+    pinned: () => cached().filter((n) => n.pinned).sort(order),
+    // At most 3 notes posted since the box was last closed, newest first. Never this person's own.
+    unseen: () => cached().filter((n) => !n.mine && !storage.getItem("team:key:" + n.id) && n.createdAt > seenUpTo())
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3),
+    markSeen(createdAt) {
+      if (createdAt <= seenUpTo()) return;
+      seen = createdAt; // kept here too, for when the phone is full
+      write("team:seen", createdAt);
+    },
     key: (id) => storage.getItem("team:key:" + id),
     saveKey: (id, value) => write("team:key:" + id, value),
     // Every note on the nearest date from today.
     next(today) {
-      const coming = cached().filter((n) => n.date >= today).sort(order);
+      const coming = cached().filter((n) => !n.pinned && n.date >= today).sort(order);
       return coming.filter((n) => n.date === coming[0].date);
     },
     list(today) {
@@ -66,7 +78,8 @@ export function createTeam(storage) {
         const d = draft(id);
         if (d) all.set(id, { by: "", ...all.get(id), id, date: d.date, title: d.title, draft: true });
       }
-      const entries = [...all.values()].sort(order);
+      // A pinned note has its own card, unless this phone still holds unposted text for it.
+      const entries = [...all.values()].filter((e) => e.draft || !cached().find((n) => n.id === e.id)?.pinned).sort(order);
       return { upcoming: entries.filter((e) => e.date >= today), past: entries.filter((e) => e.date < today).reverse() };
     },
     // A member may change their own notes from any phone; otherwise only the phone with the key.

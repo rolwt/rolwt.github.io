@@ -41,7 +41,7 @@ export async function syncSongs({ post, db, code, want = [], onProgress = () => 
       }
       reply.failing?.forEach((t) => failed.add(t));
       return {
-        status: "ok", songs: reply.songs, failed: [...failed], checkedAt: reply.checkedAt, ...(reply.notes && { notes: reply.notes }), ...(reply.member && { member: reply.member }),
+        status: "ok", songs: reply.songs, failed: [...failed], checkedAt: reply.checkedAt, ...(reply.notes && { notes: reply.notes }), ...(reply.member && { member: reply.member }), ...(reply.admin && { admin: true }),
         // Both times come from the script, so a phone's clock or being offline cannot cause a false warning.
         stale: Date.parse(reply.now) - Date.parse(reply.checkedAt) > 3600000,
       };
@@ -61,6 +61,16 @@ export async function fetchSong({ post, code, id }) {
     return song && usable(song) ? { status: "ok", song: record(song) } : { status: "error" };
   } catch (e) {
     return { status: thrown(e) };
+  }
+}
+
+// Team notes without the songs. Null when there is nothing to use.
+export async function fetchNotes({ post, code, alert }) {
+  try {
+    const reply = await post({ code, notes: true, ...(alert && { alert }) });
+    return reply?.ok === true && Array.isArray(reply.notes) ? reply : null;
+  } catch {
+    return null;
   }
 }
 
