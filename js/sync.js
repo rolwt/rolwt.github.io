@@ -41,7 +41,7 @@ export async function syncSongs({ post, db, code, want = [], onProgress = () => 
       }
       reply.failing?.forEach((t) => failed.add(t));
       return {
-        status: "ok", songs: reply.songs, failed: [...failed], checkedAt: reply.checkedAt, ...(reply.notes && { notes: reply.notes }),
+        status: "ok", songs: reply.songs, failed: [...failed], checkedAt: reply.checkedAt, ...(reply.notes && { notes: reply.notes }), ...(reply.member && { member: reply.member }),
         // Both times come from the script, so a phone's clock or being offline cannot cause a false warning.
         stale: Date.parse(reply.now) - Date.parse(reply.checkedAt) > 3600000,
       };

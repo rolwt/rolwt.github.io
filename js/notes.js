@@ -67,14 +67,14 @@ export function createTeam(storage) {
       const entries = [...all.values()].sort(order);
       return { upcoming: entries.filter((e) => e.date >= today), past: entries.filter((e) => e.date < today).reverse() };
     },
-    // Signing out gives up the keys. Unposted text stays, as a new note.
-    clear() {
-      storage.removeItem("team:notes");
-      for (const id of stored("team:key:")) storage.removeItem("team:key:" + id);
-      for (const id of draftIds()) {
-        const fresh = crypto.randomUUID();
-        if (saveDraft(fresh, draft(id))) removeDraft(id); else held.delete(fresh);
-      }
+    // A member may change their own notes from any phone; otherwise only the phone with the key.
+    canChange(id, member) { return member ? !!cached().find((n) => n.id === id)?.mine : !!storage.getItem("team:key:" + id); },
+    // Moves unposted text to a new note. '' means the phone could not, and the old one is kept.
+    renew(id) {
+      const fresh = crypto.randomUUID();
+      if (!saveDraft(fresh, draft(id))) { held.delete(fresh); return ""; }
+      removeDraft(id);
+      return fresh;
     },
   };
 }

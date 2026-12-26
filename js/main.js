@@ -9,7 +9,7 @@ import { createWakeLock } from "./wake-lock.js";
 import { KEYS, toLetters } from "./letters.js";
 import { toPreview, previewToHtml } from "./import-song.js";
 
-const REFUSED = "The password has changed. Ask the song owner for the new one. Your saved songs still work.";
+const REFUSED = "This password no longer works. Ask the song owner for yours. Your saved songs still work.";
 const SIZES = [16, 20, 24, 28, 34, 40];
 const main = document.getElementById("main");
 const prefs = {
@@ -77,6 +77,13 @@ async function getSong(id) {
   return { status, song };
 }
 
+// Team notes and whose they are arrive together, so the two never disagree.
+function keepTeam(shared, member = "") {
+  if (!Array.isArray(shared)) return;
+  team.replace(shared, cutoff());
+  prefs.set("member", member);
+}
+
 // One update at a time; an open song is never redrawn.
 function update(code = prefs.get("code"), onProgress = () => {}) {
   if (!code) return Promise.resolve(null);
@@ -89,8 +96,8 @@ function update(code = prefs.get("code"), onProgress = () => {}) {
       onProgress: (done, total) => { onProgress(done, total); const s = document.getElementById("status"); if (s) s.textContent = `${done} of ${total} songs`; },
     });
     const last = state();
-    const { notes: shared, songs, ...rest } = result;
-    if (Array.isArray(shared) && before === posted && prefs.get("code")) team.replace(shared, cutoff());
+    const { notes: shared, songs, member, ...rest } = result;
+    if (before === posted && prefs.get("code")) keepTeam(shared, member);
     if (songs?.length) {
       prefs.set("synced", "1");
       prefs.set("titles", JSON.stringify(songs));
@@ -127,7 +134,7 @@ function showSetup() {
     return on("continue", "click", () => { sessionStorage.setItem("continued", "1"); showSetup(); });
   }
   screen(`<header><div class="bar"><h1>Songbook</h1>${themeButton}</div></header>
-    <form id="form" class="stack"><label for="code">Enter the team password</label>
+    <form id="form" class="stack"><label for="code">Your password</label>
     <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" required>
     <button id="go">Get songs</button></form><p id="status" role="status"></p>`);
   on("form", "submit", async (e) => {
@@ -137,10 +144,12 @@ function showSetup() {
     if (!SCRIPT_URL) return void (status.textContent = "This app is not connected to the songs yet.");
     go.disabled = true;
     status.textContent = "Getting songs…";
+    await syncing; // an update still running with the old password must not answer for this one
     const result = await update(code);
     go.disabled = false;
     if (result?.status === "ok") {
       prefs.set("code", code);
+      keepTeam(result.notes, result.member);
       navigator.storage?.persist?.();
       return showSongs();
     }
@@ -179,7 +188,7 @@ async function showSongs() {
   if (typing) { search.focus(); search.setSelectionRange(query.length, query.length); }
   search.addEventListener("input", () => { query = search.value; list(); });
   on("update", "click", (e) => { e.target.textContent = "Updating…"; update(); newVersion(); });
-  on("newcode", "click", () => { localStorage.removeItem("code"); showSetup(); });
+  on("newcode", "click", () => { localStorage.removeItem("code"); localStorage.removeItem("member"); showSetup(); });
 }
 
 // A long chord may hang over the words that follow it; it only pushes them apart if it would hit the next chord or the edge.
@@ -337,7 +346,7 @@ function showTeamList() {
   const box = document.getElementById("team");
   if (!box) return;
   const { upcoming, past } = team.list(localDate(new Date()));
-  box.innerHTML = `<h2>Team notes</h2>${dateLists(teamItems, upcoming, past) || '<p class="small">No team notes yet.</p>'}<p class="small">Everyone can read team notes. Only the writer can change one, on the same phone. Phones keep them for 30 days.</p>`;
+  box.innerHTML = `<h2>Team notes</h2>${dateLists(teamItems, upcoming, past) || '<p class="small">No team notes yet.</p>'}<p class="small">Everyone can read team notes. Only the writer can change one${prefs.get("member") ? "" : ", on the same phone"}. Phones keep them for 30 days.</p>`;
 }
 
 function showNotes() {
@@ -358,24 +367,40 @@ function showNotes() {
   });
 }
 
+let flash = ""; // said on the next team note shown
+// Unposted text on a note this person cannot change moves to a new note.
+function moveDraft(id, day) {
+  const fresh = team.renew(id);
+  if (!fresh) return false;
+  flash = "That note cannot be changed. Your text is kept here as a new note.";
+  location.hash = `#/note-team/${fresh}/${day}`;
+  return true;
+}
+
 function showTeamNote(id, date, message = "") {
   if (!prefs.get("code")) return showSetup();
-  const note = team.get(id), draft = team.draft(id), key = team.key(id);
+  message ||= flash;
+  flash = "";
+  const note = team.get(id), draft = team.draft(id), key = team.key(id), member = prefs.get("member", "");
   const day = draft?.date ?? note?.date ?? date;
   const header = (title) => `<header><div class="bar"><a class="back" href="#/notes" aria-label="Back to notes">‹</a><h1>${esc(title)}</h1>${themeButton}</div>
     <div class="small">Team note · everyone signed in can read this</div></header>`;
   if (!dayShape.test(day)) return screen(`${header("Team note")}<p>This note was erased, is over 30 days old, or is not on this phone yet.</p>`);
-  if (note && !key) return screen(`${header(niceDate(day))}<h2 class="title">${esc(note.title)}</h2><p class="teamtext">${esc(note.text)}</p><p class="small">${esc(byline(note))}</p>`);
+  if (note && !team.canChange(id, member)) {
+    if (draft && moveDraft(id, day)) return;
+    const unsavedText = draft ? `<p class="warn">Your unposted text could not be moved. Copy it now.</p><p class="teamtext">${esc(draft.text)}</p>` : "";
+    return screen(`${header(niceDate(day))}<h2 class="title">${esc(note.title)}</h2><p class="teamtext">${esc(note.text)}</p><p class="small">${esc(byline(note))}</p>${unsavedText}`);
+  }
   screen(`${header(niceDate(day))}
     <form id="post" class="stack"><label for="title">Title</label><input id="title" class="field" maxlength="80">
     <label for="text">Note</label><textarea id="text" class="short" placeholder="Announcement, line-up, rehearsal time…"></textarea>
-    <label for="who">Your name</label><input id="who" class="field" maxlength="40" autocomplete="name">
+    ${member ? `<p class="small">Signed: ${esc(member)}</p>` : '<label for="who">Your name</label><input id="who" class="field" maxlength="40" autocomplete="name">'}
     <button id="send">Post for everyone</button>${note ? '<button type="button" id="erase">Erase note</button>' : ""}<p id="said" role="status"></p></form>`);
   const title = document.getElementById("title"), text = document.getElementById("text"), who = document.getElementById("who");
   const said = document.getElementById("said"), buttons = [...document.querySelectorAll("#post button")];
   title.value = draft?.title ?? note?.title ?? "";
   text.value = draft?.text ?? note?.text ?? "";
-  who.value = prefs.get("name") || note?.createdBy || "";
+  if (who) who.value = prefs.get("name") || note?.createdBy || "";
   said.textContent = message || (draft ? "Not posted yet." : "");
   const keep = () => {
     if (team.saveDraft(id, { date: day, title: title.value, text: text.value })) said.textContent = "Not posted yet.";
@@ -385,12 +410,12 @@ function showTeamNote(id, date, message = "") {
     if (title.value === (note?.title ?? "") && text.value === (note?.text ?? "")) { team.removeDraft(id); said.textContent = ""; } else keep();
   });
   const post = async (erase) => {
-    const name = who.value.trim() || (erase ? note.createdBy : ""), heading = title.value.trim(), body = text.value;
+    const name = member || who.value.trim() || (erase ? note.createdBy : ""), heading = title.value.trim(), body = text.value;
     const problem = erase ? "" : !name ? "Type your name first." : !heading ? "Give the note a title." : body.length > 20000 ? "Too long. Shorten it to 20,000 characters." : "";
     if (problem) return void (said.textContent = problem);
     const secret = key || team.key(id) || crypto.randomUUID();
     if (!team.saveKey(id, secret)) return void (said.textContent = "Not posted. This phone could not save it. Copy your text.");
-    prefs.set("name", name);
+    if (!member) prefs.set("name", name);
     if (!erase) keep();
     const rev = Math.max(Date.now(), (team.get(id)?.rev ?? 0) + 1); // a later post always beats an earlier one
     for (const b of buttons) b.disabled = true;
@@ -399,15 +424,16 @@ function showTeamNote(id, date, message = "") {
     let reply = null;
     try { reply = await postToScript(SCRIPT_URL, { code: prefs.get("code"), note: { id, rev, key: secret, date: day, title: erase ? "" : heading, author: name, text: erase ? "" : body } }); } catch {}
     if (!prefs.get("code")) return; // signed out while posting
-    if (Array.isArray(reply?.notes)) { team.replace(reply.notes, cutoff()); posted++; }
+    if (Array.isArray(reply?.notes)) { keepTeam(reply.notes, reply.member); posted++; }
     const ok = reply?.saved === id, now = team.draft(id);
     if (ok && now && (erase || (now.title.trim() === heading && now.text === body))) team.removeDraft(id);
     if (route()[0] !== "note-team" || route()[1] !== id) return;
     if (ok) return erase ? void (location.hash = "#/notes") : showTeamNote(id, date, "Posted.");
+    if (reply?.error === "not-yours" && team.draft(id) && moveDraft(id, day)) return;
     for (const b of buttons) b.disabled = false;
     title.readOnly = text.readOnly = false;
     said.textContent = reply?.error === "bad-code" ? REFUSED : reply?.error === "old" ? "Not posted. Tap Post again."
-      : reply?.error === "not-yours" ? "This phone cannot change this note."
+      : reply?.error === "not-yours" ? "You cannot change this note."
       : "Not posted. Your text is kept on this phone. " + (reply ? "Try again shortly." : "Try again when online.");
   };
   on("post", "submit", (e) => { e.preventDefault(); post(false); });
