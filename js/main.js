@@ -7,6 +7,7 @@ import { openSongsDb } from "./songs-db.js";
 import { syncSongs, fetchSong, tidy, postToScript } from "./sync.js";
 import { createWakeLock } from "./wake-lock.js";
 import { KEYS, toLetters } from "./letters.js";
+import { toPreview, previewToHtml } from "./import-song.js";
 
 const REFUSED = "The password has changed. Ask the song owner for the new one. Your saved songs still work.";
 const SIZES = [16, 20, 24, 28, 34, 40];
@@ -110,7 +111,7 @@ async function newVersion() {
     if (worker.state === "installed") worker.postMessage("skip");
     if (worker.state !== "activated") return;
     await syncing;
-    if (!unsaved.size && !team.unsaved()) location.reload(); // never drop a note that could not be saved
+    if (!unsaved.size && !team.unsaved() && route()[0] !== "live-import") location.reload(); // never drop a note that could not be saved
   };
   worker.addEventListener("statechange", step);
   step();
@@ -518,7 +519,7 @@ function showSetlist(id) {
     <div class="small">${set.name ? esc(niceDate(set.date)) : ""}</div></header>
     <p class="small" id="status" role="status"></p><button type="button" id="retry" hidden>Try again</button>
     <ol class="list" id="rows"></ol>
-    <div class="stack"><a class="item main" href="#/live-add/${to}">+ Add song</a></div>
+    <div class="stack"><a class="item main" href="#/live-add/${to}">+ Add song</a><a class="item plain" href="#/live-import/${to}">Import song</a></div>
     <details><summary>Setlist options</summary><form id="change" class="stack">
       <input type="date" id="date" aria-label="Date" required value="${set.date}">
       <input id="name" class="field" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)">
@@ -596,6 +597,60 @@ async function showAdd(setId) {
   });
 }
 
+function showImport(setId) {
+  if (!setlists.get(setId)) return void (location.hash = "#/live");
+  const header = (step) => `<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">‹</a><h1>Import song</h1>${themeButton}</div>
+    <div class="small">Step ${step} of 2</div></header>`;
+  const typed = { pasted: "", title: "", key: "" };
+  const box = 'class="chart" wrap="off" spellcheck="false" autocapitalize="off" autocorrect="off"';
+  const paste = () => {
+    screen(`${header(1)}<form id="one" class="stack"><label for="pasted">Paste the song</label>
+      <p class="small">Copy the chords and words from a website. Chords must be on the line above the words.</p>
+      <textarea id="pasted" ${box}></textarea>
+      <label for="title">Title</label><input id="title" class="field" maxlength="80">
+      <label for="key">Key the chords are written in</label><select id="key" required><option value="">Choose a key</option>${KEYS.map((k) => `<option>${k}</option>`).join("")}</select>
+      <p class="small">For a minor song choose its relative major (Em: choose G).</p>
+      <button class="main">Preview</button><p id="said" role="status"></p></form>`);
+    for (const id in typed) document.getElementById(id).value = typed[id];
+    on("one", "submit", (e) => {
+      e.preventDefault();
+      for (const id in typed) typed[id] = document.getElementById(id).value;
+      if (!typed.pasted.trim()) return say("said", "Paste the song first.");
+      if (!typed.title.trim()) return say("said", "Give the song a title.");
+      check();
+    });
+  };
+  const check = () => {
+    const { text, chordLines, unread } = toPreview(typed.pasted, typed.key);
+    const warning = !chordLines ? "No chords found. Chords must be on the line above the words."
+      : unread ? `${unread} line${unread === 1 ? "" : "s"} could not be read and stay${unread === 1 ? "s" : ""} as pasted.` : "";
+    screen(`${header(2)}<form id="two" class="stack">${warning ? `<p class="warn">${esc(warning)}</p>` : ""}
+      <label for="preview">${esc(typed.title.trim())}</label><p class="small">Check it and fix anything. Keep chords above their words.</p>
+      <textarea id="preview" ${box}></textarea>
+      <button class="main" id="addimport">Add to setlist</button><button type="button" id="backstep">Back</button><p id="said" role="status"></p></form>`);
+    const preview = document.getElementById("preview");
+    preview.value = text;
+    on("backstep", "click", () => { if (preview.value === text || confirm("Go back? Your changes to the preview are lost.")) paste(); });
+    on("two", "submit", async (e) => {
+      e.preventDefault();
+      const button = document.getElementById("addimport");
+      button.disabled = true;
+      const song = { id: "import-" + crypto.randomUUID(), title: typed.title.trim(), version: "", html: previewToHtml(preview.value), imported: true };
+      let ok = false;
+      try {
+        const db = await dbReady;
+        await db.put(song);
+        ok = setlists.add(setId, { id: song.id, title: song.title, imported: true }) === "added";
+        if (!ok) await db.remove(song.id);
+      } catch (err) { console.warn(err); }
+      if (ok) return void (location.hash = "#/live/" + setId);
+      button.disabled = false;
+      say("said", "Not saved. This phone's storage may be full.");
+    });
+  };
+  paste();
+}
+
 function route() {
   const [, name = "songs", arg = "", more = ""] = location.hash.split("/");
   return [name, decodeURIComponent(arg), decodeURIComponent(more)];
@@ -617,6 +672,7 @@ function show() {
   else if (name.startsWith("live") && !prefs.get("code")) showSetup();
   else if (name === "live") arg ? showSetlist(arg) : showLive();
   else if (name === "live-add") showAdd(arg);
+  else if (name === "live-import") showImport(arg);
   else if (name === "notes") showNotes();
   else if (name === "note") showNote(arg);
   else if (name === "note-team") showTeamNote(arg, more);
