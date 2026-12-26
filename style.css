@@ -86,6 +86,14 @@ input[type="file"] { padding: 10px; }
 .songhead h1 { font-size: 19px; }
 .songhead .switch { margin-top: 4px; }
 .songhead .switch button { min-height: 44px; }
+.views { display: flex; gap: 8px; }
+.views .switch:first-child { flex: 1; }
+#beat { white-space: nowrap; }
+#beats button { flex: 1; }
+#band { position: fixed; z-index: 4; top: env(safe-area-inset-top); left: 50%; transform: translateX(-50%); width: min(100%, 900px); height: 24px; background: var(--soft); pointer-events: none; }
+#band.lit { background: var(--chord); }
+/* The header makes room, so the band never covers the title. */
+main:has(#band:not([hidden])) .songhead { padding-top: calc(28px + env(safe-area-inset-top)); }
 /* A phone held sideways: the song gets the screen. The header scrolls away and the tabs hide. */
 @media (orientation: landscape) and (max-height: 500px) {
   .songhead { position: static; }
@@ -94,6 +102,9 @@ input[type="file"] { padding: 10px; }
   .turn { bottom: env(safe-area-inset-bottom); }
   body:has(.songhead) main:has(.turn) { padding-bottom: 56px; }
   #song section { scroll-margin-top: 8px; }
+  #band { height: 12px; }
+  #band:not(.lit) { background: transparent; }
+  main:has(#band:not([hidden])) .songhead { padding-top: calc(16px + env(safe-area-inset-top)); }
 }
 .news { margin: 8px 0; padding: 0 12px 4px; border: 2px solid var(--chord); border-radius: 12px; }
 .news h2 { flex: 1; margin: 0; font-size: 18px; }

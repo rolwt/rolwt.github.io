@@ -7,6 +7,8 @@ import { openSongsDb } from "./songs-db.js";
 import { syncSongs, fetchSong, fetchNotes, tidy, postToScript } from "./sync.js";
 import { alertState } from "./alerts.js";
 import { createWakeLock } from "./wake-lock.js";
+import { tempo, createMetronome } from "./metronome.js";
+import { createTorch } from "./torch.js";
 import { KEYS, toLetters } from "./letters.js";
 import { toPreview, previewToHtml } from "./import-song.js";
 
@@ -31,6 +33,54 @@ const wake = createWakeLock({ navigator, document, onState(state) {
   if (el) el.textContent = state === "refused" ? "The screen may lock. Check your phone's Auto-Lock setting." : "";
 } });
 
+const beat = { flash: prefs.get("beat-flash", "on") === "on", sound: prefs.get("beat-sound") === "on", light: prefs.get("beat-light") === "on" };
+const setBeat = (name, on) => { beat[name] = on; prefs.set("beat-" + name, on ? "on" : "off"); };
+const LIGHT_SAYS = {
+  asking: "Starting the light. If your phone asks, allow the camera.",
+  refused: "Light is off because the camera was not allowed. You can allow it in your phone's settings.",
+  none: "Light is off because the flashlight cannot be used on this phone.",
+};
+let beatNote = "";
+const torch = createTorch({ mediaDevices: navigator.mediaDevices, onState(state) {
+  if (state === "refused" || state === "none") setBeat("light", false);
+  beatNote = LIGHT_SAYS[state] ?? "";
+  drawBeat();
+} });
+const metronome = createMetronome({
+  newContext: () => new AudioContext(),
+  waiting: () => torch.asking,
+  onLit(lit) { document.getElementById("band")?.classList.toggle("lit", lit); torch.blink(lit); },
+  onStop(stalled) {
+    torch.off();
+    beatNote = stalled ? "The metronome stopped. Tap ♩ to start it again." : "";
+    drawBeat();
+  },
+});
+function drawBeat() {
+  const button = document.getElementById("beat");
+  if (!button) return;
+  const { running } = metronome;
+  button.setAttribute("aria-pressed", running);
+  document.getElementById("beats").hidden = !running;
+  document.getElementById("band").hidden = !running || !beat.flash;
+  for (const b of main.querySelectorAll("[data-beat]")) b.setAttribute("aria-pressed", beat[b.dataset.beat]);
+  document.getElementById("beatnote").textContent = beatNote || (running && !Object.values(beat).includes(true) ? "Flash, Sound and Light are all off." : "");
+  fitHeader();
+}
+main.addEventListener("click", (e) => {
+  const b = e.target.closest("#beat,[data-beat]");
+  if (!b || !openSong) return;
+  const name = b.dataset.beat;
+  if (!name && metronome.running) return metronome.stop();
+  beatNote = "";
+  if (!name) metronome.start(openSong.song.bpm, beat.sound);
+  else setBeat(name, !beat[name]);
+  if (name === "sound") metronome.setSound(beat.sound);
+  if (!beat.light) torch.off();
+  else if (metronome.running) torch.on(); // does nothing if it is on already
+  drawBeat();
+});
+
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const theme = () => prefs.get("theme") || (systemDark.matches ? "dark" : "light");
 function applyLook() {
@@ -45,6 +95,7 @@ systemDark.addEventListener("change", applyLook);
 const themeButton = '<button type="button" data-theme-button></button>';
 
 function screen(html) {
+  metronome.stop();
   main.innerHTML = html;
   applyLook();
 }
@@ -252,7 +303,14 @@ function drawSong() {
   for (const b of main.querySelectorAll("[data-letters]")) b.setAttribute("aria-pressed", (b.dataset.letters === "on") === letters);
   for (const b of main.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", b.dataset.key === key);
   document.getElementById("keys").hidden = !letters;
-  document.documentElement.style.setProperty("--head", main.querySelector("header").offsetHeight + "px");
+  fitHeader(true);
+}
+
+// Refit the song when the header grows or shrinks.
+function fitHeader(always) {
+  const root = document.documentElement.style, height = main.querySelector("header").offsetHeight + "px";
+  if (!always && height === root.getPropertyValue("--head")) return;
+  root.setProperty("--head", height);
   fitColumns();
 }
 
@@ -307,10 +365,11 @@ async function showSong(id, setId) {
   const song = parseSong(stored.title, stored.html);
   openSong = { id, song };
   const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
-  screen(`<header class="songhead"><div class="bar">${back}<h1>${esc(song.title)}</h1>
+  screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead"><div class="bar">${back}<h1>${esc(song.title)}</h1>
       <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}</div>
     <div class="small">${esc([place, song.keyLine, song.subtitle].filter(Boolean).join(" · "))}</div>
-    <div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>
+    <div class="views"><div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>${tempo(song.bpm) === null ? "" : `<div class="switch"><button type="button" id="beat" aria-pressed="false" aria-label="♩ ${song.bpm}, metronome">♩ ${song.bpm}</button></div>`}</div>
+    <div class="options" id="beats" role="group" aria-label="Metronome" hidden>${choice("beat", "flash", "Flash")}${choice("beat", "sound", "Sound")}${choice("beat", "light", "Light")}</div><div class="small" id="beatnote" role="status"></div>
     <div id="panel" hidden><div class="options" role="group" aria-label="Text size">${SIZES.map((s) => choice("size", s)).join("")}</div>
       <div class="options" role="group" aria-label="Chords as">${choice("letters", "off", "Numbers")}${choice("letters", "on", "Letters")}</div>
       <div class="options" role="group" aria-label="Key" id="keys">${KEYS.map((k) => choice("key", k)).join("")}</div></div>
@@ -765,6 +824,7 @@ function route() {
 function show() {
   const [name, arg, more] = route();
   if (openNote && !unsaved.has(openNote)) notes.leave(openNote);
+  metronome.stop();
   openNote = openSong = null;
   for (const url of pictures.splice(0)) URL.revokeObjectURL(url);
   if (name !== "live" || arg !== editing) editing = null;
@@ -852,7 +912,7 @@ async function resendAlert() {
 }
 
 addEventListener("hashchange", show);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") update(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") update(); else metronome.stop(); });
 (async () => {
   // Version 14 keeps only titles; copy them from the old downloads before those are removed.
   try {
