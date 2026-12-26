@@ -1,9 +1,10 @@
 import { SCRIPT_URL } from "../config.js";
 import { parseSong } from "./parse-song.js";
 import { renderSong, escapeHtml as esc, matches } from "./render-song.js";
-import { createNotes, createTeam, localDate } from "./notes.js";
+import { createNotes, createTeam, localDate, cutoff } from "./notes.js";
+import { createSetlists, songStatus } from "./setlists.js";
 import { openSongsDb } from "./songs-db.js";
-import { syncSongs, postToScript } from "./sync.js";
+import { syncSongs, fetchSong, tidy, postToScript } from "./sync.js";
 import { createWakeLock } from "./wake-lock.js";
 import { KEYS, toLetters } from "./letters.js";
 
@@ -18,6 +19,8 @@ const notes = createNotes(localStorage);
 const team = createTeam(localStorage);
 let posted = 0; // an update that began before a post must not put the older notes back
 const unsaved = new Map();
+const setlists = createSetlists(localStorage);
+const visited = new Map(); // songs opened but in no setlist, until the app closes
 const dbReady = openSongsDb();
 let syncing = null, query = "", openNote = null, openSong = null;
 
@@ -56,18 +59,39 @@ const installed = () => matchMedia("(display-mode: standalone)").matches || navi
 const installHelp = "<p><strong>iPhone:</strong> in Safari tap Share, then Add to Home Screen. Open Songbook from the new icon.</p><p><strong>Android:</strong> in Chrome tap the menu, then Install app or Add to Home screen.</p>";
 const state = () => { try { return JSON.parse(prefs.get("lastSync", "{}")); } catch { return {}; } };
 
+const titles = () => { try { return JSON.parse(prefs.get("titles", "[]")); } catch { return []; } };
+const wanted = () => setlists.wanted(cutoff());
+const post = (body) => postToScript(SCRIPT_URL, body);
+// Only songs in a current setlist, and recent team notes, stay on the phone.
+async function tidyPhone() {
+  try { await tidy(await dbReady, wanted); team.expire(cutoff()); } catch (e) { console.warn(e); }
+}
+async function getSong(id) {
+  let song = visited.get(id), status = "ok";
+  if (!song) ({ status, song } = await fetchSong({ post, code: prefs.get("code"), id }));
+  if (status !== "ok" || !prefs.get("code")) return { status, song };
+  visited.set(id, song);
+  if (wanted().has(id)) try { await (await dbReady).put(song); visited.delete(id); } catch (e) { console.warn(e); }
+  return { status, song };
+}
+
 // One update at a time; an open song is never redrawn.
 function update(code = prefs.get("code"), onProgress = () => {}) {
   if (!code) return Promise.resolve(null);
   syncing ??= (async () => {
     const before = posted;
     const result = await syncSongs({
-      post: (body) => postToScript(SCRIPT_URL, body), db: await dbReady, code,
+      post, db: await dbReady, code, want: [...wanted()],
       onProgress: (done, total) => { onProgress(done, total); const s = document.getElementById("status"); if (s) s.textContent = `${done} of ${total} songs`; },
     });
     const last = state();
-    const { notes: shared, ...rest } = result;
-    if (Array.isArray(shared) && before === posted && prefs.get("code")) team.replace(shared);
+    const { notes: shared, songs, ...rest } = result;
+    if (Array.isArray(shared) && before === posted && prefs.get("code")) team.replace(shared, cutoff());
+    if (songs?.length) {
+      prefs.set("titles", JSON.stringify(songs));
+      for (const [id, song] of visited) if (!songs.some((s) => s.id === id && s.version === song.version)) visited.delete(id);
+    }
+    await tidyPhone();
     if (result.status === "ok") prefs.set("lastSync", JSON.stringify({ ...rest, at: Date.now() }));
     else prefs.set("lastSync", JSON.stringify({ ...last, status: result.status }));
     return result;
@@ -122,7 +146,8 @@ function showSetup() {
 
 async function showSongs() {
   if (!prefs.get("code")) return showSetup();
-  const songs = (await (await dbReady).all()).sort((a, b) => a.title.localeCompare(b.title));
+  const saved = new Set((await (await dbReady).all()).map((s) => s.id));
+  const songs = titles().sort((a, b) => a.title.localeCompare(b.title));
   if (route()[0] !== "songs") return;
   const last = state();
   const problems = [
@@ -142,7 +167,7 @@ async function showSongs() {
     <details><summary>Menu</summary><div class="stack">${installHelp}<button type="button" id="signout">Sign out</button></div></details>`);
   const list = () => {
     const found = songs.filter((s) => matches(s.title, query));
-    document.getElementById("list").innerHTML = found.map((s) => `<li><a class="item" href="#/song/${encodeURIComponent(s.id)}">${esc(s.title)}</a></li>`).join("")
+    document.getElementById("list").innerHTML = found.map((s) => `<li><a class="item" href="#/song/${encodeURIComponent(s.id)}">${esc(s.title)}${saved.has(s.id) ? '<span class="small mark">✓ Saved</span>' : ""}</a></li>`).join("")
       || `<li>${songs.length ? "No songs match." : "No songs yet. Tap Update."}</li>`;
   };
   list();
@@ -152,12 +177,15 @@ async function showSongs() {
   on("update", "click", (e) => { e.target.textContent = "Updating…"; update(); newVersion(); });
   on("newcode", "click", () => { localStorage.removeItem("code"); showSetup(); });
   on("signout", "click", async () => {
-    if (!confirm("Sign out? Songs and team notes are removed from this phone. You will no longer be able to change team notes you posted. Your own notes are kept.")) return;
+    if (!confirm("Sign out? Setlists, saved songs, imported songs and team notes are removed from this phone. Imported songs are lost for good. You will no longer be able to change team notes you posted. Your own notes are kept.")) return;
     await syncing; // an update still running would put songs back
     await (await dbReady).clear();
     localStorage.removeItem("code");
     localStorage.removeItem("lastSync");
     localStorage.removeItem("name");
+    localStorage.removeItem("titles");
+    setlists.clear();
+    visited.clear();
     team.clear();
     showSetup();
   });
@@ -214,14 +242,39 @@ function drawSong() {
   fitColumns();
 }
 
+const songProblem = {
+  offline: "This song needs a connection. Only songs in a setlist are saved on this phone.",
+  gone: "This song is no longer in the song folder.",
+  "bad-code": REFUSED,
+  error: "Could not get this song. Try again shortly.",
+};
+
 async function showSong(id) {
-  const stored = await (await dbReady).get(id);
-  if (route()[1] !== id) return;
-  if (!stored) return void (location.hash = "#/songs");
+  if (!prefs.get("code")) return showSetup();
+  const here = () => route()[0] === "song" && route()[1] === id;
+  let stored = await (await dbReady).get(id) ?? visited.get(id);
+  if (!here()) return;
+  const back = '<a class="back" href="#/songs" aria-label="Back to songs">‹</a>';
+  if (!stored) {
+    const title = titles().find((s) => s.id === id)?.title ?? "Song";
+    screen(`<header><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>`);
+    const { status, song: got } = await getSong(id);
+    if (!here()) return;
+    if (status !== "ok") {
+      const box = document.getElementById("loading");
+      box.textContent = songProblem[status];
+      if (status !== "gone" && status !== "bad-code") {
+        box.insertAdjacentHTML("afterend", '<button type="button" id="again">Try again</button>');
+        on("again", "click", () => showSong(id));
+      }
+      return;
+    }
+    stored = got;
+  }
   const song = parseSong(stored.title, stored.html);
   openSong = { id, song };
   const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
-  screen(`<header><div class="bar"><a class="back" href="#/songs" aria-label="Back to songs">‹</a><h1>${esc(song.title)}</h1>
+  screen(`<header><div class="bar">${back}<h1>${esc(song.title)}</h1>
       <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}</div>
     <div class="small">${esc([song.keyLine, song.subtitle].filter(Boolean).join(" · "))}</div>
     <div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>
@@ -286,7 +339,7 @@ function showNotes() {
     <div id="team"></div>
     <h2>My notes</h2>
     ${dateLists(dateItems, dated(upcoming), dated(past))}
-    <p class="small">My notes stay on this phone only. Removing the app erases them. Everyone signed in can read team notes. Only the writer can change one, on the phone it was written on.</p>`);
+    <p class="small">My notes stay on this phone only. Removing the app erases them. Everyone signed in can read team notes. Only the writer can change one, on the phone it was written on. Team notes over 30 days old are not kept on phones.</p>`);
   showTeamList();
   on("new", "submit", (e) => {
     e.preventDefault();
@@ -301,7 +354,7 @@ function showTeamNote(id, date, message = "") {
   const day = draft?.date ?? note?.date ?? date;
   const header = (title) => `<header><div class="bar"><a class="back" href="#/notes" aria-label="Back to notes">‹</a><h1>${esc(title)}</h1>${themeButton}</div>
     <div class="small">Team note · everyone signed in can read this</div></header>`;
-  if (!dayShape.test(day)) return screen(`${header("Team note")}<p>This note was erased or is not on this phone yet.</p>`);
+  if (!dayShape.test(day)) return screen(`${header("Team note")}<p>This note was erased, is over 30 days old, or is not on this phone yet.</p>`);
   if (note && !key) return screen(`${header(niceDate(day))}<h2 class="title">${esc(note.title)}</h2><p class="teamtext">${esc(note.text)}</p><p class="small">${esc(byline(note))}</p>`);
   screen(`${header(niceDate(day))}
     <form id="post" class="stack"><label for="title">Title</label><input id="title" class="field" maxlength="80">
@@ -400,6 +453,16 @@ function show() {
 
 addEventListener("hashchange", show);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") update(); });
-show();
-update();
+(async () => {
+  // Version 14 keeps only titles; copy them from the old downloads before those are removed.
+  try {
+    if (localStorage.getItem("titles") === null) {
+      const old = (await (await dbReady).all()).filter((s) => !s.imported);
+      if (old.length) prefs.set("titles", JSON.stringify(old.map(({ id, title, version }) => ({ id, title, version }))));
+    }
+  } catch (e) { console.warn(e); }
+  await tidyPhone();
+  show();
+  update();
+})();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
