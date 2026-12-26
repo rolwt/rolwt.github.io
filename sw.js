@@ -16,6 +16,7 @@ const FILES = [
   "js/import-song.js",
   "js/letters.js",
   "js/main.js",
+  "js/metronome.js",
   "js/notes.js",
   "js/parse-song.js",
   "js/render-song.js",

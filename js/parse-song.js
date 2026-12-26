@@ -106,7 +106,7 @@ export function parseSong(title, html) {
   const song = {
     title, subtitle, keyLine,
     key: /key\s*:\s*([A-G][b#♭♯]?m?)(?![A-Za-z])/i.exec(keyLine)?.[1] ?? null,
-    bpm: Number(/(\d+)\s*bpm/i.exec(keyLine)?.[1]) || null,
+    bpm: Number(/(\d+(?:\.\d+)?)\s*bpm/i.exec(keyLine)?.[1]) || null,
     sections: [],
   };
   let section = { name: "", rows: [] };
