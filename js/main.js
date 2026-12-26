@@ -289,6 +289,13 @@ async function showSong(id, setId) {
     }
     stored = got;
   }
+  if (stored.images) {
+    // An imported screenshot is shown as it is; pinch to zoom.
+    screen(`<header><div class="bar">${back}<h1>${esc(stored.title)}</h1>${themeButton}</div>
+      <div class="small">${esc([place, "Key: " + stored.key].filter(Boolean).join(" · "))}</div><div class="small" id="wake" role="status"></div></header>
+      ${pictureHtml(stored.images)}${turn}`);
+    return void wake.enable();
+  }
   const song = parseSong(stored.title, stored.html);
   openSong = { id, song };
   const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
@@ -602,56 +609,79 @@ async function showAdd(setId) {
   });
 }
 
+let pictures = []; // object URLs on screen, released when the screen changes
+const pictureHtml = (blobs) => blobs.map((blob, i) => {
+  const url = URL.createObjectURL(blob);
+  pictures.push(url);
+  return `<img class="shot" src="${url}" alt="Screenshot ${i + 1} of ${blobs.length}">`;
+}).join("");
+
 function showImport(setId) {
   if (!setlists.get(setId)) return void (location.hash = "#/live");
   const header = (step) => `<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">‹</a><h1>Import song</h1>${themeButton}</div>
-    <div class="small">Step ${step} of 2</div></header>`;
+    <div class="small">${step}</div></header>`;
   const typed = { pasted: "", title: "", key: "" };
+  let mode = "paste", shots = [];
   const box = 'class="chart" wrap="off" spellcheck="false" autocapitalize="off" autocorrect="off"';
+  const save = async (extra) => {
+    const button = document.getElementById("addimport");
+    button.disabled = true;
+    const song = { id: "import-" + crypto.randomUUID(), title: typed.title.trim(), version: "", imported: true, ...extra };
+    let ok = false;
+    try {
+      const db = await dbReady;
+      await db.put(song);
+      ok = setlists.add(setId, { id: song.id, title: song.title, imported: true }) === "added";
+      if (!ok) await db.remove(song.id);
+    } catch (err) { console.warn(err); }
+    if (ok) return void (location.hash = "#/live/" + setId);
+    button.disabled = false;
+    say("said", "Not saved. This phone's storage may be full.");
+  };
   const paste = () => {
-    screen(`${header(1)}<form id="one" class="stack"><label for="pasted">Paste the song</label>
-      <p class="small">Copy the chords and words from a website. Chords must be on the line above the words.</p>
-      <textarea id="pasted" ${box}></textarea>
+    const shot = mode === "shot";
+    const source = shot
+      ? `<label for="files">Screenshot of the chords</label><p class="small">Pick more than one if the song is long. They show in the order picked.</p>
+        <input type="file" id="files" accept="image/*" multiple><div id="shown">${pictureHtml(shots)}</div>`
+      : `<label for="pasted">Paste the song</label>
+        <p class="small">Copy the chords and words from a website. Chords must be on the line above the words.</p>
+        <textarea id="pasted" ${box}></textarea>`;
+    screen(`${header(shot ? "" : "Step 1 of 2")}<div class="switch" role="group" aria-label="Import from">
+        <button type="button" data-mode="paste" aria-pressed="${!shot}">Paste text</button><button type="button" data-mode="shot" aria-pressed="${shot}">Upload screenshot</button></div>
+      <form id="one" class="stack">${source}
       <label for="title">Title</label><input id="title" class="field" maxlength="80">
-      <label for="key">Key the chords are written in</label><select id="key" required><option value="">Choose a key</option>${KEYS.map((k) => `<option>${k}</option>`).join("")}</select>
-      <p class="small">For a minor song choose its relative major (Em: choose G).</p>
-      <button class="main">Preview</button><p id="said" role="status"></p></form>`);
-    for (const id in typed) document.getElementById(id).value = typed[id];
+      <label for="key">Key</label><select id="key" required><option value="">Choose a key</option>${KEYS.map((k) => `<option>${k}</option>`).join("")}</select>
+      <p class="small">The key the chords are written in. For a minor song choose its relative major (Em: choose G).</p>
+      <button class="main"${shot ? ' id="addimport"' : ""}>${shot ? "Add to setlist" : "Preview"}</button><p id="said" role="status"></p></form>`);
+    const keep = () => { for (const id in typed) typed[id] = document.getElementById(id)?.value ?? typed[id]; };
+    for (const id in typed) { const field = document.getElementById(id); if (field) field.value = typed[id]; }
+    for (const b of main.querySelectorAll("[data-mode]")) b.addEventListener("click", () => { keep(); mode = b.dataset.mode; paste(); });
+    on("files", "change", (e) => {
+      shots = [...e.target.files].filter((f) => f.type.startsWith("image/"));
+      document.getElementById("shown").innerHTML = pictureHtml(shots);
+    });
     on("one", "submit", (e) => {
       e.preventDefault();
-      for (const id in typed) typed[id] = document.getElementById(id).value;
-      if (!typed.pasted.trim()) return say("said", "Paste the song first.");
+      keep();
+      if (shot && !shots.length) return say("said", "Choose a screenshot first.");
+      if (!shot && !typed.pasted.trim()) return say("said", "Paste the song first.");
       if (!typed.title.trim()) return say("said", "Give the song a title.");
-      check();
+      // shortcut: screenshots are stored as picked; shrink them if phones run out of space.
+      if (shot) save({ html: "", key: typed.key, images: shots }); else check();
     });
   };
   const check = () => {
     const { text, chordLines, unread } = toPreview(typed.pasted, typed.key);
     const warning = !chordLines ? "No chords found. Chords must be on the line above the words."
       : unread ? `${unread} line${unread === 1 ? "" : "s"} could not be read and stay${unread === 1 ? "s" : ""} as pasted.` : "";
-    screen(`${header(2)}<form id="two" class="stack">${warning ? `<p class="warn">${esc(warning)}</p>` : ""}
+    screen(`${header("Step 2 of 2")}<form id="two" class="stack">${warning ? `<p class="warn">${esc(warning)}</p>` : ""}
       <label for="preview">${esc(typed.title.trim())}</label><p class="small">Check it and fix anything. Keep chords above their words.</p>
       <textarea id="preview" ${box}></textarea>
       <button class="main" id="addimport">Add to setlist</button><button type="button" id="backstep">Back</button><p id="said" role="status"></p></form>`);
     const preview = document.getElementById("preview");
     preview.value = text;
     on("backstep", "click", () => { if (preview.value === text || confirm("Go back? Your changes to the preview are lost.")) paste(); });
-    on("two", "submit", async (e) => {
-      e.preventDefault();
-      const button = document.getElementById("addimport");
-      button.disabled = true;
-      const song = { id: "import-" + crypto.randomUUID(), title: typed.title.trim(), version: "", html: previewToHtml(preview.value), imported: true };
-      let ok = false;
-      try {
-        const db = await dbReady;
-        await db.put(song);
-        ok = setlists.add(setId, { id: song.id, title: song.title, imported: true }) === "added";
-        if (!ok) await db.remove(song.id);
-      } catch (err) { console.warn(err); }
-      if (ok) return void (location.hash = "#/live/" + setId);
-      button.disabled = false;
-      say("said", "Not saved. This phone's storage may be full.");
-    });
+    on("two", "submit", (e) => { e.preventDefault(); save({ html: previewToHtml(preview.value) }); });
   };
   paste();
 }
@@ -665,6 +695,7 @@ function show() {
   const [name, arg, more] = route();
   if (openNote && !unsaved.has(openNote)) notes.leave(openNote);
   openNote = openSong = null;
+  for (const url of pictures.splice(0)) URL.revokeObjectURL(url);
   if (name !== "live" || arg !== editing) editing = null;
   if (name !== "song") wake.disable();
   for (const a of document.querySelectorAll("nav a")) {
