@@ -1,6 +1,9 @@
 const PREFIX = "note:";
 export const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+// The oldest date whose downloaded copies stay on the phone: 30 days back.
+export const cutoff = (now = new Date()) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30));
+
 export function createNotes(storage) {
   const get = (date) => storage.getItem(PREFIX + date) ?? "";
   const save = (date, text) => { try { storage.setItem(PREFIX + date, text); return true; } catch { return false; } };
@@ -46,7 +49,8 @@ export function createTeam(storage) {
     draft, saveDraft, removeDraft,
     unsaved: () => held.size > 0,
     get: (id) => cached().find((n) => n.id === id),
-    replace: (notes) => write("team:notes", JSON.stringify(notes)),
+    replace: (notes, limit = "") => write("team:notes", JSON.stringify(notes.filter((n) => n.date >= limit))),
+    expire: (limit) => { if (cached().some((n) => n.date < limit)) write("team:notes", JSON.stringify(cached().filter((n) => n.date >= limit))); },
     key: (id) => storage.getItem("team:key:" + id),
     saveKey: (id, value) => write("team:key:" + id, value),
     // Every note on the nearest date from today.
