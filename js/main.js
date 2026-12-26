@@ -7,7 +7,7 @@ import { openSongsDb } from "./songs-db.js";
 import { syncSongs, fetchSong, fetchNotes, tidy, postToScript } from "./sync.js";
 import { alertState } from "./alerts.js";
 import { createWakeLock } from "./wake-lock.js";
-import { tempo, createMetronome } from "./metronome.js";
+import { tempo, lampLit, createMetronome } from "./metronome.js";
 import { createTorch } from "./torch.js";
 import { KEYS, toLetters } from "./letters.js";
 import { toPreview, previewToHtml } from "./import-song.js";
@@ -49,7 +49,7 @@ const torch = createTorch({ mediaDevices: navigator.mediaDevices, onState(state)
 const metronome = createMetronome({
   newContext: () => new AudioContext(),
   waiting: () => torch.asking,
-  onLit(lit) { document.getElementById("band")?.classList.toggle("lit", lit); torch.blink(lit); },
+  onLit(lit, n) { document.getElementById("band")?.classList.toggle("lit", lit); torch.blink(lampLit(lit, openSong?.song.bpm, n)); },
   onStop(stalled) {
     torch.off();
     beatNote = stalled ? "The metronome stopped. Tap ♩ to start it again." : "";

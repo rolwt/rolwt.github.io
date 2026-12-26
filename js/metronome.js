@@ -9,11 +9,14 @@ export function beatsDue(first, gap, next, now, ahead) {
 }
 export const isLit = (first, gap, now) => now >= first && (now - first) % gap < Math.min(0.1, gap / 2);
 
+// At most 3 flashes a second from the flashlight, which lights a whole room.
+export const lampLit = (lit, bpm, beat) => lit && (bpm <= 180 || beat % 2 === 0);
+
 const TICK = 25, AHEAD = 0.2, STUCK = 40; // ms, seconds, ticks (one second)
 
 export function createMetronome({ newContext, waiting, onLit, onStop }) {
-  let ctx = null, master, timer, first, gap, next, stuck, lit;
-  const light = (now) => { if (now !== lit) onLit(lit = now); };
+  let ctx = null, master, timer, first, gap, next, stuck, lit, seen;
+  const light = (now, beat = 0) => { if (now !== lit) onLit(lit = now, beat); };
   function end(stalled) {
     if (!ctx) return;
     clearInterval(timer);
@@ -34,9 +37,11 @@ export function createMetronome({ newContext, waiting, onLit, onStop }) {
     osc.stop(at + 0.05);
   }
   function tick() {
-    if (ctx.state !== "running") {
-      light(false);
-      ctx.resume().catch(() => {});
+    // Some phones say "running" while the clock stands still. One still tick is normal, a second of them is not.
+    const running = ctx.state === "running", still = ctx.currentTime === seen;
+    seen = ctx.currentTime;
+    if (!running) { light(false); ctx.resume().catch(() => {}); }
+    if (!running || still) {
       if (!waiting() && ++stuck > STUCK) end(true);
       return;
     }
@@ -44,7 +49,7 @@ export function createMetronome({ newContext, waiting, onLit, onStop }) {
     const due = beatsDue(first, gap, next, ctx.currentTime, AHEAD);
     next = due.next;
     due.times.forEach(click);
-    light(isLit(first, gap, ctx.currentTime));
+    light(isLit(first, gap, ctx.currentTime), Math.floor((ctx.currentTime - first) / gap));
   }
   return {
     get running() { return ctx !== null; },
@@ -59,6 +64,7 @@ export function createMetronome({ newContext, waiting, onLit, onStop }) {
       first = ctx.currentTime + 0.1;
       gap = 60 / bpm;
       next = stuck = 0;
+      seen = -1;
       lit = false;
       timer = setInterval(tick, TICK);
     },
