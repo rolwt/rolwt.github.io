@@ -1,5 +1,5 @@
-:root { --bg: #FFFFFF; --text: #1B1B1B; --chord: #0B4FB3; --soft: #F0F1F4; --line: #C9CCD3; --size: 20px; color-scheme: light; }
-:root[data-theme="dark"] { --bg: #121417; --text: #F2F2EE; --chord: #7FB6FF; --soft: #1F2329; --line: #3A4048; color-scheme: dark; }
+:root { --bg: #FFFFFF; --text: #1B1B1B; --chord: #0B4FB3; --soft: #F0F1F4; --line: #858B95; --size: 20px; color-scheme: light; }
+:root[data-theme="dark"] { --bg: #121417; --text: #F2F2EE; --chord: #7FB6FF; --soft: #1F2329; --line: #6B7480; color-scheme: dark; }
 * { box-sizing: border-box; }
 @font-face { font-family: Nunito; src: url(fonts/nunito-latin.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.4 Nunito, ui-rounded, system-ui, sans-serif;
@@ -72,3 +72,17 @@ select { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid var(-
 a.plain { justify-content: center; }
 .shot { display: block; width: 100%; height: auto; margin: 8px 0; border-radius: 8px; }
 input[type="file"] { padding: 10px; }
+.songhead { padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: 4px; }
+.songhead h1 { font-size: 19px; }
+.songhead .switch { margin-top: 4px; }
+.songhead .switch button { min-height: 44px; }
+/* A phone held sideways: the song gets the screen. The header scrolls away and the tabs hide. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .songhead { position: static; }
+  body:has(.songhead) { padding-bottom: env(safe-area-inset-bottom); }
+  body:has(.songhead) nav { display: none; }
+  .turn { bottom: env(safe-area-inset-bottom); padding-top: 4px; padding-bottom: 4px; }
+  body:has(.songhead) .turn .item { min-height: 48px; }
+  body:has(.songhead) main:has(.turn) { padding-bottom: 64px; }
+  #song section { scroll-margin-top: 8px; }
+}

@@ -168,8 +168,7 @@ async function showSongs() {
     ${nextTeamNote()}
     ${problems.map((p) => `<p class="warn">${p}</p>`).join("")}
     <ul class="list" id="list"></ul>
-    <p class="small" id="status" role="status">${last.at ? "Updated " + niceTime(last.at) : ""}</p>
-    <details><summary>Menu</summary><div class="stack">${installHelp}<button type="button" id="signout">Sign out</button></div></details>`);
+    <p class="small" id="status" role="status">${last.at ? "Updated " + niceTime(last.at) : ""}</p>`);
   const list = () => {
     const found = songs.filter((s) => matches(s.title, query));
     document.getElementById("list").innerHTML = found.map((s) => `<li><a class="item" href="#/song/${encodeURIComponent(s.id)}">${esc(s.title)}${saved.has(s.id) ? '<span class="small mark">✓ Saved</span>' : ""}</a></li>`).join("")
@@ -181,20 +180,6 @@ async function showSongs() {
   search.addEventListener("input", () => { query = search.value; list(); });
   on("update", "click", (e) => { e.target.textContent = "Updating…"; update(); newVersion(); });
   on("newcode", "click", () => { localStorage.removeItem("code"); showSetup(); });
-  on("signout", "click", async () => {
-    if (!confirm("Sign out? Setlists, saved songs, imported songs and team notes are removed from this phone. Imported songs are lost for good. You will no longer be able to change team notes you posted. Your own notes are kept.")) return;
-    await syncing; // an update still running would put songs back
-    await (await dbReady).clear();
-    localStorage.removeItem("code");
-    localStorage.removeItem("lastSync");
-    localStorage.removeItem("name");
-    localStorage.removeItem("titles");
-    localStorage.removeItem("synced");
-    setlists.clear();
-    visited.clear();
-    team.clear();
-    showSetup();
-  });
 }
 
 // A long chord may hang over the words that follow it; it only pushes them apart if it would hit the next chord or the edge.
@@ -274,7 +259,7 @@ async function showSong(id, setId) {
     : '<a class="back" href="#/songs" aria-label="Back to songs">‹</a>';
   if (!stored) {
     const title = titles().find((s) => s.id === id)?.title ?? "Song";
-    screen(`<header><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>${turn}`);
+    screen(`<header class="songhead"><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>${turn}`);
     if (id.startsWith("import-")) return void (document.getElementById("loading").textContent = "This imported song is no longer on this phone.");
     const { status, song: got } = await getSong(id);
     if (!here()) return;
@@ -291,7 +276,7 @@ async function showSong(id, setId) {
   }
   if (stored.images) {
     // An imported screenshot is shown as it is; pinch to zoom.
-    screen(`<header><div class="bar">${back}<h1>${esc(stored.title)}</h1>${themeButton}</div>
+    screen(`<header class="songhead"><div class="bar">${back}<h1>${esc(stored.title)}</h1>${themeButton}</div>
       <div class="small">${esc([place, "Key: " + stored.key].filter(Boolean).join(" · "))}</div><div class="small" id="wake" role="status"></div></header>
       ${pictureHtml(stored.images)}${turn}`);
     return void wake.enable();
@@ -299,7 +284,7 @@ async function showSong(id, setId) {
   const song = parseSong(stored.title, stored.html);
   openSong = { id, song };
   const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
-  screen(`<header><div class="bar">${back}<h1>${esc(song.title)}</h1>
+  screen(`<header class="songhead"><div class="bar">${back}<h1>${esc(song.title)}</h1>
       <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}</div>
     <div class="small">${esc([place, song.keyLine, song.subtitle].filter(Boolean).join(" · "))}</div>
     <div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>
@@ -322,7 +307,7 @@ main.addEventListener("click", (e) => {
   if (!b || !openSong) return;
   const { view, size, letters, key } = b.dataset;
   // Keep the section at the top of the screen in place while the layout changes.
-  const edge = main.querySelector("header").offsetHeight;
+  const edge = Math.max(main.querySelector("header").getBoundingClientRect().bottom, 0);
   const top = [...main.querySelectorAll("#song section")].find((s) => s.getBoundingClientRect().bottom > edge + 8);
   const scrolled = scrollY > 0;
   if (view) prefs.set("view", view);
@@ -352,7 +337,7 @@ function showTeamList() {
   const box = document.getElementById("team");
   if (!box) return;
   const { upcoming, past } = team.list(localDate(new Date()));
-  box.innerHTML = `<h2>Team notes</h2>${dateLists(teamItems, upcoming, past) || '<p class="small">No team notes yet.</p>'}`;
+  box.innerHTML = `<h2>Team notes</h2>${dateLists(teamItems, upcoming, past) || '<p class="small">No team notes yet.</p>'}<p class="small">Everyone can read team notes. Only the writer can change one, on the same phone. Phones keep them for 30 days.</p>`;
 }
 
 function showNotes() {
@@ -363,8 +348,8 @@ function showNotes() {
       <div class="switch"><button value="note-team">+ Team note</button><button value="note">+ My note</button></div></form>
     <div id="team"></div>
     <h2>My notes</h2>
-    ${dateLists(dateItems, dated(upcoming), dated(past))}
-    <p class="small">My notes stay on this phone only. Removing the app erases them. Everyone signed in can read team notes. Only the writer can change one, on the phone it was written on. Team notes over 30 days old are not kept on phones.</p>`);
+    ${dateLists(dateItems, dated(upcoming), dated(past)) || '<p class="small">No notes yet.</p>'}
+    <p class="small">My notes stay on this phone only. Removing the app erases them.</p>`);
   showTeamList();
   on("new", "submit", (e) => {
     e.preventDefault();
@@ -477,7 +462,7 @@ async function drawLive() {
   if (!box) return;
   const items = (sets) => sets.map((s) => {
     const n = missing(s, have);
-    return `<li><a class="item two" href="#/live/${encodeURIComponent(s.id)}"><strong>${esc(setName(s))}</strong><span class="small">${esc(niceDate(s.date))} · ${s.songs.length} song${s.songs.length === 1 ? "" : "s"}${n ? ` · ${n} not saved` : ""}</span></a></li>`;
+    return `<li><a class="item two" href="#/live/${encodeURIComponent(s.id)}"><strong>${esc(setName(s))}</strong><span class="small">${s.name ? `${esc(niceDate(s.date))} · ` : ""}${s.songs.length} song${s.songs.length === 1 ? "" : "s"}${n ? ` · ${n} not saved` : ""}</span></a></li>`;
   }).join("");
   const { upcoming, past } = setlists.list(localDate(new Date()));
   box.innerHTML = dateLists(items, upcoming, past) || '<p class="small">No setlists yet.</p>';
