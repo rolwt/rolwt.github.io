@@ -795,10 +795,10 @@ function showSetlist(id) {
     <div class="options"><button type="button" id="autoplay" aria-pressed="${autoplay}">Autoplay metronome</button></div>
     <ol class="list" id="rows"></ol>
     <div class="stack"><a class="item main" href="#/live-add/${to}">+ Add song</a><a class="item plain" href="#/live-import/${to}">Import song</a></div>
-    <details><summary>Setlist options</summary><form id="change" class="stack">
-      <input type="date" id="date" aria-label="Date" required value="${set.date}">
-      <input id="name" class="field" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)">
-      <button>Save</button><button type="button" id="delete">Delete setlist</button><p id="said" role="status"></p></form></details>`);
+    <form id="change" class="stack">
+      <label class="small" for="name">Name (optional)</label><input id="name" class="field" maxlength="60">
+      <label class="small" for="date">Date</label><input type="date" id="date" required value="${set.date}">
+      <div class="pair"><button>Save</button><button type="button" id="delete">Delete</button></div><p id="said" role="status"></p></form>`);
   document.getElementById("name").value = set.name;
   drawSetlist();
   on("edit", "click", () => { editing = editing === id ? null : id; showSetlist(id); });
@@ -832,6 +832,7 @@ function showSetlist(id) {
     if (!setlists.save({ ...now, date, name: document.getElementById("name").value.trim() })) return say("said", storageFull);
     if (date !== now.date) { await tidyPhone(); update(); }
     showSetlist(id);
+    say("said", "Saved");
   });
   on("delete", "click", async () => {
     const now = setlists.get(id);
