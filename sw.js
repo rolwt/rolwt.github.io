@@ -11,6 +11,7 @@ const FILES = [
   "icons/icon-180.png",
   "icons/icon-192.png",
   "icons/icon-512.png",
+  "icons/logo.png",
   "js/html-lines.js",
   "js/alerts.js",
   "js/import-song.js",

@@ -198,7 +198,7 @@ function applyLook() {
 }
 systemDark.addEventListener("change", applyLook);
 const themeButton = '<button type="button" data-theme-button></button>';
-const logo = '<img class="logo" src="icons/icon-512.png" width="180" height="180" alt="Humility, Community, Christ-likeness. Acts 2:38">';
+const logo = '<img class="logo" src="icons/logo.png" width="180" height="180" alt="Humility, Community, Christ-likeness. Acts 2:38">';
 
 function screen(html) {
   metronome.stop();
