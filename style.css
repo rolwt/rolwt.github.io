@@ -43,7 +43,10 @@ nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 0 3px 0 var(--c
 nav a.new::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 4px; vertical-align: top; border-radius: 50%; background: var(--chord); }
 
 #song { font-size: var(--size); line-height: 1.3; }
-#song.two { columns: 2; column-gap: 40px; }
+/* A laptop or tablet: the song gets the whole width, and fitColumns sizes it to the window. */
+@media (min-width: 900px) and (min-height: 501px) { main:has(#song) { max-width: none; padding: 0 32px 24px; } }
+#song { column-gap: 40px; }
+#song.fill .row { white-space: nowrap; }
 #song section { break-inside: avoid; margin-bottom: 1em; scroll-margin-top: var(--head, 130px); }
 #song h2 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.05em; margin: 0.4em 0; }
 .row { margin-bottom: 0.25em; overflow-wrap: anywhere; }

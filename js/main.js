@@ -374,14 +374,25 @@ function fitChords(body) {
 function fitColumns() {
   const body = document.getElementById("song");
   if (!body) return;
-  body.classList.remove("two");
-  fitChords(body);
-  if (innerWidth < 900) return;
+  const set = (size, columns) => {
+    body.style.fontSize = size ? size + "px" : "";
+    body.style.columnCount = columns || "";
+    fitChords(body);
+  };
+  body.classList.remove("fill");
+  set();
+  // A phone, upright or sideways, keeps its chosen size and scrolls.
+  if (innerWidth < 900 || innerHeight <= 500) return;
   const room = innerHeight - body.getBoundingClientRect().top - scrollY - 72 - (main.querySelector(".turn")?.offsetHeight ?? 0);
-  if (body.scrollHeight <= room) return;
-  body.classList.add("two");
-  fitChords(body);
-  if (body.scrollHeight > room) { body.classList.remove("two"); fitChords(body); }
+  const least = Number(prefs.get("size", "20"));
+  body.classList.add("fill"); // no line may wrap just to make the text bigger
+  for (let size = 64; size >= least; size -= 2) for (const columns of [1, 2, 3, 4]) {
+    set(size, columns);
+    if (body.scrollHeight <= room && [...body.querySelectorAll(".row")].every((row) => row.scrollWidth <= row.clientWidth)) return;
+  }
+  // Too long to show at once: the chosen size, in one column, scrolling.
+  body.classList.remove("fill");
+  set();
 }
 addEventListener("resize", fitColumns);
 
