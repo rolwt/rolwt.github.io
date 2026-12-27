@@ -384,13 +384,14 @@ function fitColumns() {
   // A phone, upright or sideways, keeps its chosen size and scrolls.
   if (innerWidth < 900 || innerHeight <= 500) return;
   const room = innerHeight - body.getBoundingClientRect().top - scrollY - 72 - (main.querySelector(".turn")?.offsetHeight ?? 0);
-  const least = Number(prefs.get("size", "20"));
+  const shot = body.querySelector(".shot"); // half a screenshot is too small to read, so those keep their ways
+  const least = shot ? Number(prefs.get("size", "20")) : 16;
   body.classList.add("fill"); // no line may wrap just to make the text bigger
-  for (let size = 64; size >= least; size -= 2) for (const columns of [1, 2, 3, 4]) {
+  for (let size = 64; size >= least; size -= 2) for (const columns of shot ? [1, 2, 3, 4] : [2, 3, 4]) {
     set(size, columns);
     if (body.scrollHeight <= room && [...body.querySelectorAll(".row")].every((row) => row.scrollWidth <= row.clientWidth)) return;
   }
-  // Too long to show at once: the chosen size, in one column, scrolling.
+  // Too long to show at once, even small: the chosen size, in one column, scrolling.
   body.classList.remove("fill");
   set();
 }
