@@ -282,8 +282,23 @@ function update(code = prefs.get("code"), onProgress = () => {}) {
     else prefs.set("lastSync", JSON.stringify({ ...last, status: result.status }));
     if (result.status === "ok" && team.unsent(prefs.get("member", "")).length) refreshNotes(); // openings from offline
     return result;
-  })().finally(() => { syncing = null; if (!prefs.get("code")) return; if (route()[0] === "songs") showSongs(); if (route()[0] === "live") drawLive(); if (route()[0] === "live" && route()[1]) drawSetlist(); drawTeam(); if (route()[0] === "note-team" && !document.getElementById("post")) showTeamNote(route()[1], route()[2]); });
+  })().finally(() => { syncing = null; const button = document.getElementById("update"); if (button) button.textContent = "Update"; if (!prefs.get("code")) return; if (route()[0] === "songs") showSongs(); if (route()[0] === "live") drawLive(); if (route()[0] === "live" && route()[1]) drawSetlist(); drawTeam(); if (route()[0] === "note-team" && !document.getElementById("post")) showTeamNote(route()[1], route()[2]); });
   return syncing;
+}
+
+const updateButton = () => `<button type="button" id="update">${syncing ? "Updating…" : "Update"}</button>`;
+// The same button on every tab. Live and Notes have no song status line, so there a tap says how it went.
+function onUpdate(said) {
+  on("update", "click", async (e) => {
+    e.target.textContent = "Updating…";
+    newVersion();
+    const result = await update();
+    if (!said || !result) return;
+    say(said, result.status === "ok" ? "Updated " + niceTime(Date.now())
+      : result.status === "offline" ? "No connection. Your saved songs still work."
+      : result.status === "bad-code" ? "Your password was not accepted. Open Songs to enter a new one."
+      : "Could not update. Your saved songs still work.");
+  });
 }
 
 // Only a tap on Update swaps in a new app version, so it never changes by itself mid-service.
@@ -357,7 +372,7 @@ async function showSongs() {
     last.failed?.length ? `Not updated: ${esc(last.failed.join(", "))}` : "",
   ].filter(Boolean);
   const typing = document.activeElement?.id === "search";
-  screen(`<header><div class="bar"><h1>Songs</h1><button type="button" id="update">${syncing ? "Updating…" : "Update"}</button>${themeButton}</div>
+  screen(`<header><div class="bar"><h1>Songs</h1>${updateButton()}${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" value="${esc(query)}"></header>
     ${prefs.get("member") ? `<h2 class="greet">${esc(greeting(prefs.get("member")))}</h2>` : ""}
     <div id="pins"></div>
@@ -374,7 +389,7 @@ async function showSongs() {
   const search = document.getElementById("search");
   if (typing) { search.focus(); search.setSelectionRange(query.length, query.length); }
   search.addEventListener("input", () => { query = search.value; list(); });
-  on("update", "click", (e) => { e.target.textContent = "Updating…"; update(); newVersion(); });
+  onUpdate();
   on("newcode", "click", () => { localStorage.removeItem("code"); localStorage.removeItem("member"); showSetup(); });
 }
 
@@ -600,7 +615,8 @@ function showTeamList() {
 function showNotes() {
   const { upcoming, past } = notes.list(localDate(new Date()));
   const dated = (dates) => dates.map((date) => ({ date }));
-  screen(`<header><div class="bar"><h1>Notes</h1>${themeButton}</div></header>
+  screen(`<header><div class="bar"><h1>Notes</h1>${prefs.get("code") ? updateButton() : ""}${themeButton}</div></header>
+    <p class="small" id="updated" role="status"></p>
     <div id="alerts"></div>
     <form id="new" class="stack"><label for="date">Date</label><input type="date" id="date" required value="${localDate(new Date())}">
       <div class="pair"><button value="note-team">+ Team note</button><button value="note">+ My note</button></div></form>
@@ -610,6 +626,7 @@ function showNotes() {
     <p class="small">My notes stay on this phone only. Removing the app erases them.</p>`);
   drawTeam();
   drawAlerts();
+  if (prefs.get("code")) onUpdate("updated");
   on("new", "submit", (e) => {
     e.preventDefault();
     const date = document.getElementById("date").value;
@@ -778,13 +795,15 @@ async function drawLive() {
 }
 
 function showLive() {
-  screen(`<header><div class="bar"><h1>Live</h1>${themeButton}</div></header>
+  screen(`<header><div class="bar"><h1>Live</h1>${updateButton()}${themeButton}</div></header>
+    <p class="small" id="updated" role="status"></p>
     <form id="newset" class="stack"><input id="name" class="field" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)">
       <button class="main">+ New setlist</button><p id="said" role="status"></p></form>
     <div id="sets"></div>
     <p class="small">${prefs.get("member") ? "Setlists are on every device where you sign in with your password. Their songs work without a connection until 30 days after the date." : "Setlists stay on this phone only. Their songs work without a connection until 30 days after you make the setlist."}</p>`);
   drawLive();
   drawTeam();
+  onUpdate("updated");
   on("newset", "submit", (e) => {
     e.preventDefault();
     const set = { id: crypto.randomUUID(), date: localDate(new Date()), name: document.getElementById("name").value.trim(), songs: [] };
