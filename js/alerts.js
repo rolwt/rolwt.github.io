@@ -4,8 +4,8 @@ export function alertState({ supported, iphone, installed, permission, on }) {
   if (on) return says("");
   if (!supported) {
     if (!iphone) return says("This browser cannot show alerts.");
-    return says(installed ? "Alerts need iOS 16.4 or newer. Update your phone." : "To get alerts, add Songbook to your Home Screen and open it from there.");
+    return says(installed ? "Alerts need iOS 16.4 or newer. Update your phone." : "To get alerts, add ROL Worship Team to your Home Screen and open it from there.");
   }
-  if (permission === "denied") return says("Alerts are blocked. Allow notifications for Songbook in your phone's settings.");
+  if (permission === "denied") return says("Alerts are blocked. Allow notifications for ROL Worship Team in your phone's settings.");
   return { button: true, text: "" };
 }

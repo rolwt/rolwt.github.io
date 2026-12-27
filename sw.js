@@ -1,5 +1,5 @@
 // Change the version number whenever any app file changes.
-const CACHE = "songbook-v31";
+const CACHE = "songbook-v32";
 const FILES = [
   "./",
   "index.html",
@@ -43,7 +43,7 @@ self.addEventListener("fetch", (e) => {
 
 const windows = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
 self.addEventListener("push", (e) => e.waitUntil((async () => {
-  await self.registration.showNotification("Songbook", { body: "New team note", icon: "icons/icon-192.png", tag: "notes", renotify: true });
+  await self.registration.showNotification("ROL Worship Team", { body: "New team note", icon: "icons/icon-192.png", tag: "notes", renotify: true });
   for (const w of await windows()) w.postMessage("notes");
 })()));
 self.addEventListener("notificationclick", (e) => {

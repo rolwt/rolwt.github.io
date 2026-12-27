@@ -213,7 +213,7 @@ main.addEventListener("click", (e) => {
 const niceDate = (iso) => new Date(iso + "T12:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const niceTime = (ms) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-const installHelp = "<p><strong>iPhone:</strong> in Safari tap Share, then Add to Home Screen. Open Songbook from the new icon.</p><p><strong>Android:</strong> in Chrome tap the menu, then Install app or Add to Home screen.</p>";
+const installHelp = "<p><strong>iPhone:</strong> in Safari tap Share, then Add to Home Screen. Open ROL Worship Team from the new icon.</p><p><strong>Android:</strong> in Chrome tap the menu, then Install app or Add to Home screen.</p>";
 const state = () => { try { return JSON.parse(prefs.get("lastSync", "{}")); } catch { return {}; } };
 
 const titles = () => { try { return JSON.parse(prefs.get("titles", "[]")); } catch { return []; } };
@@ -288,10 +288,10 @@ async function newVersion() {
 
 function showSetup() {
   if (!installed() && !sessionStorage.getItem("continued")) {
-    screen(`<header><div class="bar"><h1>Add Songbook to your home screen</h1>${themeButton}</div></header>${installHelp}<button type="button" id="continue">Continue in browser</button>`);
+    screen(`<header><div class="bar"><h1>Add ROL Worship Team to your home screen</h1>${themeButton}</div></header>${installHelp}<button type="button" id="continue">Continue in browser</button>`);
     return on("continue", "click", () => { sessionStorage.setItem("continued", "1"); showSetup(); });
   }
-  screen(`<header><div class="bar"><h1>Songbook</h1>${themeButton}</div></header>
+  screen(`<header><div class="bar"><h1>ROL Worship Team</h1>${themeButton}</div></header>
     <form id="form" class="stack"><label for="code">Your password</label>
     <div class="secret"><input id="code" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
     <button type="button" id="eye" aria-label="Hold to show password"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
