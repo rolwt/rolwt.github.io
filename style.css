@@ -42,7 +42,7 @@ summary { display: flex; align-items: center; padding: 0 12px; cursor: pointer; 
 .item { display: flex; align-items: center; width: 100%; padding: 8px 12px; margin-bottom: 8px; background: var(--soft); text-decoration: none; }
 .warn { border: 2px solid var(--chord); border-radius: 12px; padding: 8px 12px; }
 .small { font-size: 14px; }
-nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; gap: 8px; padding: 0 8px env(safe-area-inset-bottom); background: var(--bg); border-top: 1px solid var(--soft); z-index: 3; }
+nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; gap: 8px; padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left)); background: var(--bg); border-top: 1px solid var(--soft); z-index: 3; }
 /* Each tab is its own button: icon, name and outline. The open one is filled. */
 nav a { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 2px 0; padding: 9px 0; line-height: 24px; border: 1px solid var(--line); border-radius: 10px; color: inherit; text-decoration: none; }
 nav a[aria-current="page"] { font-weight: 700; background: var(--soft); border: 2px solid var(--chord); padding: 8px 0; color: var(--chord); }
@@ -138,13 +138,14 @@ main:has(#band:not([hidden])) .songhead { padding-top: calc(28px + env(safe-area
 #more[aria-expanded="true"] svg { transform: rotate(180deg); }
 body:has(.stage) nav { display: none; }
 body:has(.stage) { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
-body:has(.stage) .turn { bottom: env(safe-area-inset-bottom); }
+/* The bar reaches the screen edge, so no words show under it beside the home bar. */
+body:has(.stage) .turn { bottom: 0; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
 /* A phone held sideways: the song gets the screen. The header scrolls away and the tabs hide. */
 @media (orientation: landscape) and (max-height: 500px) {
   .songhead { position: relative; }
   body:has(.songhead) { padding-bottom: env(safe-area-inset-bottom); }
   body:has(.songhead) nav { display: none; }
-  .turn { bottom: env(safe-area-inset-bottom); }
+  .turn { bottom: 0; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
   body:has(.songhead) main:has(.turn) { padding-bottom: 56px; }
   #song section { scroll-margin-top: 8px; }
   #band { height: 12px; }
