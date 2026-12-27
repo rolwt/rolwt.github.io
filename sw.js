@@ -1,5 +1,5 @@
 // Change the version number whenever any app file changes.
-const CACHE = "songbook-v33";
+const CACHE = "songbook-v34";
 const FILES = [
   "./",
   "index.html",

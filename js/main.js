@@ -119,6 +119,7 @@ const icon = (paths) => `<svg class="i" viewBox="0 0 24 24" width="20" height="2
 const SUN = icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>');
 const MOON = icon('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>');
 const LEFT = icon('<path d="m15 18-6-6 6-6"/>'), RIGHT = icon('<path d="m9 18 6-6-6-6"/>'), DOWN = icon('<path d="m6 9 6 6 6-6"/>');
+const CHECK = icon('<path d="M20 6 9 17l-5-5"/>');
 const NOTE = icon('<circle cx="9" cy="18" r="3.5" fill="currentColor"/><path d="M12.5 18V3"/>');
 const beatFace = (bpm) => `${NOTE} ${bpm ?? "?"}`;
 const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
@@ -365,7 +366,7 @@ async function showSongs() {
     <p class="small" id="status" role="status">${last.at ? "Updated " + niceTime(last.at) : ""}</p>`);
   const list = () => {
     const found = songs.filter((s) => matches(s.title, query));
-    document.getElementById("list").innerHTML = found.map((s) => `<li><a class="item" href="#/song/${encodeURIComponent(s.id)}">${esc(s.title)}${saved.has(s.id) ? '<span class="small mark">✓ Saved</span>' : ""}</a></li>`).join("")
+    document.getElementById("list").innerHTML = found.map((s) => `<li><a class="item" href="#/song/${encodeURIComponent(s.id)}">${esc(s.title)}${saved.has(s.id) ? `<span class="small mark">${CHECK} Saved</span>` : ""}</a></li>`).join("")
       || `<li>${songs.length ? "No songs match." : "No songs yet. Tap Update."}</li>`;
   };
   list();
@@ -602,7 +603,7 @@ function showNotes() {
   screen(`<header><div class="bar"><h1>Notes</h1>${themeButton}</div></header>
     <div id="alerts"></div>
     <form id="new" class="stack"><label for="date">Date</label><input type="date" id="date" required value="${localDate(new Date())}">
-      <div class="switch"><button value="note-team">+ Team note</button><button value="note">+ My note</button></div></form>
+      <div class="pair"><button value="note-team">+ Team note</button><button value="note">+ My note</button></div></form>
     <div id="team"></div>
     <h2>My notes</h2>
     ${dateLists(dateItems, dated(upcoming), dated(past)) || '<p class="small">No notes yet.</p>'}
@@ -898,14 +899,14 @@ async function showAdd(setId) {
   const imports = (await db.all()).filter((s) => s.imported);
   if (route()[0] !== "live-add") return;
   const songs = [...titles(), ...imports.map((s) => ({ id: s.id, title: s.title, imported: true }))].sort((a, b) => a.title.localeCompare(b.title));
-  const marks = new Map(set.songs.map((s) => [s.id, "✓ Added"]));
+  const marks = new Map(set.songs.map((s) => [s.id, "Added"]));
   screen(`<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a><h1>Add song</h1>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs"></header>
     <ul class="list" id="list"></ul><p id="said" role="status"></p>`);
   const search = document.getElementById("search");
   const list = () => {
     document.getElementById("list").innerHTML = songs.filter((s) => matches(s.title, search.value)).map((s) =>
-      `<li><button type="button" class="item" data-song="${esc(s.id)}">${esc(s.title)}<span class="small mark">${esc(marks.get(s.id) ?? (s.imported ? "Imported" : ""))}</span></button></li>`).join("")
+      `<li><button type="button" class="item" data-song="${esc(s.id)}">${esc(s.title)}<span class="small mark">${marks.get(s.id) === "Added" ? `${CHECK} ` : ""}${esc(marks.get(s.id) ?? (s.imported ? "Imported" : ""))}</span></button></li>`).join("")
       || `<li>${songs.length ? "No songs match." : "No songs yet."}</li>`;
   };
   const mark = (id, text) => { marks.set(id, text); list(); };
@@ -921,7 +922,7 @@ async function showAdd(setId) {
     mark(id, "Adding…");
     let ready = !!await db.get(id);
     if (!ready && !song.imported && isCurrent(set)) { await getSong(id); ready = !!await db.get(id); }
-    mark(id, ready || !isCurrent(set) ? "✓ Added" : "Added · not saved yet");
+    mark(id, ready || !isCurrent(set) ? "Added" : "Added · not saved yet");
   });
 }
 
