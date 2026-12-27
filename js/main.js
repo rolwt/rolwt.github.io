@@ -998,6 +998,8 @@ async function refreshNotes(alert = "") {
   const reply = await fetchNotes({ post, code, alert, seen });
   asking = false;
   if (reply?.seen === true) team.sent(member, seen);
+  // A note opened while that was on its way goes next, not a minute later. Deferred, so this reply is kept first.
+  if (reply && team.unsent(member).some((u) => !seen.some((s) => s.id === u.id && s.rev === u.rev))) setTimeout(refreshNotes);
   if (!reply || before !== posted || code !== prefs.get("code")) return reply;
   posted++; // a song update that began earlier must not put older notes back
   keepTeam(reply.notes, reply.member, reply.admin);
