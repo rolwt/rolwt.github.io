@@ -917,7 +917,7 @@ async function showAdd(setId) {
     if (!song) return;
     const added = setlists.add(setId, { id, title: song.title, ...(song.imported && { imported: true }) });
     if (added === "there") return;
-    if (added === "failed") return say("said", storageFull);
+    if (added === "failed") return say("said", setlists.get(setId) ? storageFull : "This setlist was deleted on another device.");
     mark(id, "Adding…");
     let ready = !!await db.get(id);
     if (!ready && !song.imported && isCurrent(set)) { await getSong(id); ready = !!await db.get(id); }
@@ -952,7 +952,7 @@ function showImport(setId) {
     } catch (err) { console.warn(err); }
     if (ok) return void (location.hash = "#/live/" + setId);
     button.disabled = false;
-    say("said", "Not saved. This phone's storage may be full.");
+    say("said", setlists.get(setId) ? "Not saved. This phone's storage may be full." : "This setlist was deleted on another device. Copy your text before leaving.");
   };
   const paste = () => {
     const shot = mode === "shot";
@@ -1115,6 +1115,8 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
       if (old.length) prefs.set("titles", JSON.stringify(old.map(({ id, title, version }) => ({ id, title, version }))));
     }
   } catch (e) { console.warn(e); }
+  // A member from before setlists had owners keeps theirs, so the next member to log in does not take them.
+  if (!setlists.owner() && prefs.get("member")) setlists.own(prefs.get("member"));
   await tidyPhone();
   show();
   update();

@@ -29,9 +29,10 @@ export function createSetlists(storage, onChange = () => {}) {
     have: () => Object.fromEntries(records().map((s) => [s.id, at(s)])),
     unsent: () => records().filter((s) => !s.sent).map((s) => (s.gone ? { id: s.id, at: at(s), gone: true } : { id: s.id, at: at(s), date: s.date, name: s.name, songs: s.songs })),
     imports: () => [...new Set(all().flatMap((s) => s.songs.filter((x) => x.imported).map((x) => x.id)))],
-    // What the script sent back and stored. Returns the imports that may now be unused, or null if not saved.
+    // What the script sent back and stored. False if the phone could not save it.
+    // Imports are never deleted here: a stale device's change could otherwise destroy the only copy.
     merge(incoming, saved) {
-      const kept = new Map(records().map((s) => [s.id, s])), dropped = [];
+      const kept = new Map(records().map((s) => [s.id, s]));
       for (const done of saved) {
         const mine = kept.get(done.id);
         if (!mine || at(mine) !== done.at) continue; // changed again while it was on its way
@@ -41,11 +42,10 @@ export function createSetlists(storage, onChange = () => {}) {
       for (const list of incoming) {
         const mine = kept.get(list.id);
         if (mine && list.at < at(mine)) continue;
-        if (mine?.sent) dropped.push(...mine.songs.filter((x) => x.imported));
         if (list.gone) kept.delete(list.id);
         else kept.set(list.id, { ...list, sent: true });
       }
-      return write([...kept.values()]) ? dropped : null;
+      return write([...kept.values()]);
     },
     add(id, entry) {
       if (get(id)?.songs.some((s) => s.id === entry.id)) return "there";

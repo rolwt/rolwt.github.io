@@ -107,10 +107,8 @@ export async function syncSets({ post, code, db, setlists }) {
       // A script from before this, or the team password, answers without `sets` or a name.
       if (reply?.ok !== true || !reply.sets || !reply.member) break;
       if (await claim({ db, setlists, member: reply.member })) changed = true;
-      const dropped = setlists.merge(reply.sets.lists, lists.filter((l) => reply.sets.saved.includes(l.id)));
-      if (!dropped) break;
+      if (!setlists.merge(reply.sets.lists, lists.filter((l) => reply.sets.saved.includes(l.id)))) break;
       if (reply.sets.lists.length) changed = true;
-      for (const { id } of dropped) if (!setlists.uses(id)) await db.remove(id);
       for (const chart of reply.sets.charts) if (usable(chart) && setlists.uses(chart.id)) {
         await db.put({ id: chart.id, title: chart.title, version: "", html: chart.html, imported: true });
         changed = true;
