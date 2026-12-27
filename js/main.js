@@ -103,6 +103,7 @@ document.addEventListener("click", (e) => {
   if (!bars) return;
   if (e.target.closest("#opts")) showBars(bars.hidden);
   else if (e.target.closest("#beat") && openSong && !openSong.bpm) {
+    if (main.querySelector(".songhead.stage")) setStage(false);
     showBars(true);
     document.getElementById("tempo").focus(); // inside the tap, so the keyboard opens
   }
@@ -391,7 +392,7 @@ function fitColumns() {
   set();
   // A phone, upright or sideways, keeps its chosen size and scrolls.
   if (innerWidth < 900 || innerHeight <= 500) return;
-  const room = innerHeight - body.getBoundingClientRect().top - scrollY - 72 - (main.querySelector(".turn")?.offsetHeight ?? 0);
+  const room = innerHeight - body.getBoundingClientRect().top - scrollY - (main.querySelector(".stage") ? 23 : 72) - (main.querySelector(".turn")?.offsetHeight ?? 0);
   const shot = body.querySelector(".shot"); // half a screenshot is too small to read, so those keep their ways
   const least = shot ? Number(prefs.get("size", "20")) : 16;
   body.classList.add("fill"); // no line may wrap just to make the text bigger
@@ -457,9 +458,12 @@ async function showSong(id, setId) {
   if (!here()) return;
   const back = place ? `<a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a>`
     : `<a class="back" href="#/songs" aria-label="Back to songs">${LEFT}</a>`;
+  // From a setlist the song starts in stage mode; the arrow shows the rest.
+  const stage = place ? " stage" : "";
+  const more = place ? `<button type="button" id="more" aria-expanded="false" aria-label="Song controls">${DOWN}</button>` : "";
   if (!stored) {
     const title = titles().find((s) => s.id === id)?.title ?? "Song";
-    screen(`<header class="songhead"><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>${turn}`);
+    screen(`<header class="songhead${stage}"><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>${turn}`);
     if (id.startsWith("import-")) return void (document.getElementById("loading").textContent = "This imported song is no longer on this phone.");
     const { status, song: got } = await getSong(id);
     if (!here()) return;
@@ -480,7 +484,7 @@ async function showSong(id, setId) {
     // An imported screenshot is shown as it is; pinch to zoom.
     open({ bpm: null, time: null });
     const { button, below } = beatParts();
-    screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead"><div class="bar">${back}<h1>${esc(stored.title)}</h1>${themeButton}</div>
+    screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead${stage}"><div class="bar">${back}<h1>${esc(stored.title)}</h1>${themeButton}${more}</div>
       <div class="small">${esc([place, "Key: " + stored.key].filter(Boolean).join(" · "))}</div><div class="views">${button}</div>${below}<div class="small" id="wake" role="status"></div></header>
       ${pictureHtml(stored.images)}${turn}`);
     drawDots();
@@ -490,9 +494,11 @@ async function showSong(id, setId) {
   const song = parseSong(stored.title, stored.html);
   open(song);
   const { button, below } = beatParts();
-  screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead"><div class="bar">${back}<h1>${esc(song.title)}</h1>
-      <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}</div>
-    <div class="small">${esc([place, tempo(song.bpm) === null ? song.keyLine : song.keyLine.replace(/\s*\d+(\.\d+)?\s*bpm/i, ""), song.subtitle].filter(Boolean).join(" · "))}</div>
+  const line = [place, tempo(song.bpm) === null ? song.keyLine : song.keyLine.replace(/\s*\d+(\.\d+)?\s*bpm/i, "")].filter(Boolean).join(" · ");
+  const sub = song.subtitle ? `<span class="sub">${line ? " · " : ""}${esc(song.subtitle)}</span>` : "";
+  screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead${stage}"><div class="bar">${back}<h1>${esc(song.title)}</h1>
+      <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}${more}</div>
+    <div class="small">${esc(line)}${sub}</div>
     <div class="views"><div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>${button}</div>
     ${below}
     <div id="panel" hidden><div class="options" role="group" aria-label="Text size">${SIZES.map((s) => choice("size", s)).join("")}</div>
@@ -510,6 +516,15 @@ async function showSong(id, setId) {
     e.currentTarget.setAttribute("aria-expanded", !panel.hidden);
   });
 }
+
+function setStage(on) {
+  main.querySelector(".songhead").classList.toggle("stage", on);
+  document.getElementById("more").setAttribute("aria-expanded", !on);
+  fitHeader(true); // and the song takes the room that changed
+}
+main.addEventListener("click", (e) => {
+  if (e.target.closest("#more")) setStage(!main.querySelector(".songhead").classList.contains("stage"));
+});
 
 main.addEventListener("click", (e) => {
   const b = e.target.closest("[data-view],[data-size],[data-letters],[data-key]");

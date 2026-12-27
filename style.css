@@ -128,6 +128,17 @@ input[type="file"] { padding: 10px; }
 #band.lit { background: var(--chord); }
 /* The header makes room, so the band never covers the title. */
 main:has(#band:not([hidden])) .songhead { padding-top: calc(28px + env(safe-area-inset-top)); }
+/* Stage mode: a song from a setlist, without the controls. The ♩ moves up beside the title. */
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+.stage > * { grid-column: 1 / -1; }
+.stage .bar { grid-area: 1 / 1; }
+.stage .views { display: contents; }
+.stage .tempo { grid-area: 1 / 2; align-self: center; margin-top: 0; }
+.stage .switch:not(.tempo), .stage #opts, .stage #aa, .stage #panel, .stage [data-theme-button], .stage .sub { display: none; }
+#more[aria-expanded="true"] svg { transform: rotate(180deg); }
+body:has(.stage) nav { display: none; }
+body:has(.stage) { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+body:has(.stage) .turn { bottom: env(safe-area-inset-bottom); }
 /* A phone held sideways: the song gets the screen. The header scrolls away and the tabs hide. */
 @media (orientation: landscape) and (max-height: 500px) {
   .songhead { position: relative; }
