@@ -198,6 +198,7 @@ function applyLook() {
 }
 systemDark.addEventListener("change", applyLook);
 const themeButton = '<button type="button" data-theme-button></button>';
+const logo = '<img class="logo" src="icons/icon-512.png" width="180" height="180" alt="Humility, Community, Christ-likeness. Acts 2:38">';
 
 function screen(html) {
   metronome.stop();
@@ -320,10 +321,10 @@ async function newVersion() {
 
 function showSetup() {
   if (!installed() && !sessionStorage.getItem("continued")) {
-    screen(`<header><div class="bar"><h1>Add ROL Worship Team to your home screen</h1>${themeButton}</div></header>${installHelp}<button type="button" id="continue">Continue in browser</button>`);
+    screen(`<header><div class="bar"><h1>Add ROL Worship Team to your home screen</h1>${themeButton}</div></header>${logo}${installHelp}<button type="button" id="continue">Continue in browser</button>`);
     return on("continue", "click", () => { sessionStorage.setItem("continued", "1"); showSetup(); });
   }
-  screen(`<header><div class="bar"><h1>ROL Worship Team</h1>${themeButton}</div></header>
+  screen(`<header><div class="bar"><h1>ROL Worship Team</h1>${themeButton}</div></header>${logo}
     <form id="form" class="stack"><label for="code">Your password</label>
     <div class="secret"><input id="code" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
     <button type="button" id="eye" aria-label="Hold to show password"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
