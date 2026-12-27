@@ -1,11 +1,20 @@
-// Setlists kept on this phone only: { id, date, name, songs: [{ id, title, imported? }] }.
-const KEY = "live:setlists";
+// Setlists, kept on this phone and, for a member, by the script: { id, date, name, songs: [{ id, title, imported? }] }.
+// A stored record also has `at`, when it was changed, and `sent` once the script has it. A deletion not yet sent has `gone`.
+const KEY = "live:setlists", OWNER = "live:owner";
+const at = (record) => record.at || 1;
 
-export function createSetlists(storage) {
-  const all = () => { try { return JSON.parse(storage.getItem(KEY)) ?? []; } catch { return []; } };
+export function createSetlists(storage, onChange = () => {}) {
+  const records = () => { try { return JSON.parse(storage.getItem(KEY)) ?? []; } catch { return []; } };
+  const all = () => records().filter((s) => !s.gone);
   const write = (sets) => { try { storage.setItem(KEY, JSON.stringify(sets)); return true; } catch { return false; } };
   const get = (id) => all().find((s) => s.id === id);
-  const save = (set) => write([...all().filter((s) => s.id !== set.id), set]);
+  // A change is always later than what it replaces, even on a slow clock.
+  const save = ({ sent, ...set }) => {
+    const kept = records(), old = kept.find((s) => s.id === set.id);
+    const ok = write([...kept.filter((s) => s.id !== set.id), { ...set, at: Math.max(Date.now(), old ? at(old) + 1 : 0) }]);
+    if (ok) onChange();
+    return ok;
+  };
   const change = (id, edit) => { const set = get(id); return !!set && save({ ...set, songs: edit(set.songs) }); };
   return {
     get, save,
@@ -13,8 +22,31 @@ export function createSetlists(storage) {
       const sorted = all().sort((a, b) => a.date.localeCompare(b.date));
       return { upcoming: sorted.filter((s) => s.date >= today), past: sorted.filter((s) => s.date < today).reverse() };
     },
-    remove: (id) => write(all().filter((s) => s.id !== id)),
+    remove: (id) => !get(id) || save({ id, gone: true, date: "", songs: [] }),
     clear: () => storage.removeItem(KEY),
+    owner: () => storage.getItem(OWNER) || "",
+    own: (member) => { try { storage.setItem(OWNER, member); } catch { /* asked again next time */ } },
+    have: () => Object.fromEntries(records().map((s) => [s.id, at(s)])),
+    unsent: () => records().filter((s) => !s.sent).map((s) => (s.gone ? { id: s.id, at: at(s), gone: true } : { id: s.id, at: at(s), date: s.date, name: s.name, songs: s.songs })),
+    imports: () => [...new Set(all().flatMap((s) => s.songs.filter((x) => x.imported).map((x) => x.id)))],
+    // What the script sent back and stored. Returns the imports that may now be unused, or null if not saved.
+    merge(incoming, saved) {
+      const kept = new Map(records().map((s) => [s.id, s])), dropped = [];
+      for (const done of saved) {
+        const mine = kept.get(done.id);
+        if (!mine || at(mine) !== done.at) continue; // changed again while it was on its way
+        if (mine.gone) kept.delete(done.id);
+        else kept.set(done.id, { ...mine, at: done.at, sent: true });
+      }
+      for (const list of incoming) {
+        const mine = kept.get(list.id);
+        if (mine && list.at < at(mine)) continue;
+        if (mine?.sent) dropped.push(...mine.songs.filter((x) => x.imported));
+        if (list.gone) kept.delete(list.id);
+        else kept.set(list.id, { ...list, sent: true });
+      }
+      return write([...kept.values()]) ? dropped : null;
+    },
     add(id, entry) {
       if (get(id)?.songs.some((s) => s.id === entry.id)) return "there";
       return change(id, (songs) => [...songs, entry]) ? "added" : "failed";
@@ -33,9 +65,9 @@ export function createSetlists(storage) {
 }
 
 // Why a setlist row cannot be opened offline; "" when it is ready.
-export function songStatus(entry, { saved, listed, current }) {
+export function songStatus(entry, { saved, listed, current, member }) {
   if (saved.has(entry.id)) return "";
-  if (entry.imported) return "Missing from this phone";
+  if (entry.imported) return member ? "On your other device" : "Missing from this phone";
   if (!listed.has(entry.id)) return "No longer in the song folder";
   return current ? "Not saved yet" : "Needs a connection (setlist over 30 days old)";
 }

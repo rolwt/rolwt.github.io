@@ -75,6 +75,54 @@ export async function fetchNotes({ post, code, alert, seen }) {
   }
 }
 
+// A different member's setlists and imports leave the phone. Imports go first, so an interrupted removal starts again.
+export async function claim({ db, setlists, member }) {
+  const owner = setlists.owner(), other = !!owner && owner.toLowerCase() !== member.toLowerCase();
+  if (other) {
+    for (const song of await db.all()) if (song.imported) await db.remove(song.id);
+    setlists.clear();
+  }
+  setlists.own(member);
+  return other;
+}
+
+// Sends what is unsent and takes what is newer, pasted charts included. True if anything here changed.
+export async function syncSets({ post, code, db, setlists }) {
+  const tried = new Set();
+  const fresh = (key) => !tried.has(key) && !!tried.add(key);
+  let changed = false, need = [];
+  try {
+    for (let round = 0; round < 100; round++) {
+      const lists = setlists.unsent().filter((l) => !tried.has(l.id + l.at)).slice(0, 50);
+      for (const l of lists) tried.add(l.id + l.at);
+      const charts = [], want = [];
+      for (const id of need) {
+        if (charts.length === 10 || !fresh("chart " + id)) continue;
+        const song = await db.get(id);
+        if (song?.html && !song.images && JSON.stringify({ title: song.title, html: song.html }).length <= 49000) charts.push({ id, title: song.title, html: song.html });
+      }
+      for (const id of setlists.imports()) if (want.length < 10 && !(await db.get(id)) && fresh("want " + id)) want.push(id);
+      if (round && !lists.length && !charts.length && !want.length) break;
+      const reply = await post({ code, notes: true, have: {}, want: [], sets: { for: setlists.owner(), have: setlists.have(), lists, charts, want } });
+      // A script from before this, or the team password, answers without `sets` or a name.
+      if (reply?.ok !== true || !reply.sets || !reply.member) break;
+      if (await claim({ db, setlists, member: reply.member })) changed = true;
+      const dropped = setlists.merge(reply.sets.lists, lists.filter((l) => reply.sets.saved.includes(l.id)));
+      if (!dropped) break;
+      if (reply.sets.lists.length) changed = true;
+      for (const { id } of dropped) if (!setlists.uses(id)) await db.remove(id);
+      for (const chart of reply.sets.charts) if (usable(chart) && setlists.uses(chart.id)) {
+        await db.put({ id: chart.id, title: chart.title, version: "", html: chart.html, imported: true });
+        changed = true;
+      }
+      need = reply.sets.need;
+    }
+  } catch (e) {
+    console.warn(e); // still unsent, so it goes next time
+  }
+  return changed;
+}
+
 // Removes downloaded songs no setlist needs. `wanted` is asked per song, so one added meanwhile is kept.
 export async function tidy(db, wanted) {
   for (const song of await db.all()) if (!song.imported && !wanted().has(song.id)) await db.remove(song.id);

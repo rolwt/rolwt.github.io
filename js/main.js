@@ -4,7 +4,7 @@ import { renderSong, escapeHtml as esc, matches } from "./render-song.js";
 import { createNotes, createTeam, localDate, cutoff, greeting, seenLine } from "./notes.js";
 import { createSetlists, songStatus } from "./setlists.js";
 import { openSongsDb } from "./songs-db.js";
-import { syncSongs, fetchSong, fetchNotes, tidy, postToScript } from "./sync.js";
+import { syncSongs, syncSets, claim, fetchSong, fetchNotes, tidy, postToScript } from "./sync.js";
 import { alertState } from "./alerts.js";
 import { createWakeLock } from "./wake-lock.js";
 import { tempo, tempoOf, lampLit, createMetronome, TIMES, SPLITS, STOPS, startLevels, readBar, barToSave } from "./metronome.js";
@@ -23,7 +23,7 @@ const notes = createNotes(localStorage);
 const team = createTeam(localStorage);
 let posted = 0; // an update that began before a post must not put the older notes back
 const unsaved = new Map();
-const setlists = createSetlists(localStorage);
+const setlists = createSetlists(localStorage, () => sendSets());
 const visited = new Map(); // songs opened but in no setlist, until the app closes
 const dbReady = openSongsDb();
 let asked = [], syncing = null, query = "", openNote = null, openSong = null, editing = null;
@@ -241,11 +241,25 @@ function keepTeam(shared, member = "", admin = false) {
   prefs.set("admin", admin ? "1" : "");
 }
 
+let exchanges = Promise.resolve(), sendWaiting = false;
+// Resolves true if this device's setlists changed. A team password has no name, so there is nothing to ask.
+function exchangeSets(code) {
+  const run = async () => !!code && (code !== prefs.get("code") || !!prefs.get("member")) && syncSets({ post, code, db: await dbReady, setlists });
+  return (exchanges = exchanges.then(run).catch((e) => { console.warn(e); return false; }));
+}
+// After a change here. Many quick ones wait as one. The update brings the songs of anything that came back.
+function sendSets() {
+  if (sendWaiting || !prefs.get("code")) return;
+  sendWaiting = true;
+  exchanges.then(() => { sendWaiting = false; return exchangeSets(prefs.get("code")); }).then((changed) => { if (changed) update(); });
+}
+
 // One update at a time; an open song is never redrawn.
 function update(code = prefs.get("code"), onProgress = () => {}) {
   if (!code) return Promise.resolve(null);
   if (syncing && [...wanted()].some((id) => !asked.includes(id))) return syncing.then(() => update(code, onProgress));
   syncing ??= (async () => {
+    await exchangeSets(code); // first, so songs in setlists from another device download now
     const before = posted;
     asked = [...wanted()];
     const result = await syncSongs({
@@ -260,6 +274,8 @@ function update(code = prefs.get("code"), onProgress = () => {}) {
       prefs.set("titles", JSON.stringify(songs));
       for (const [id, song] of visited) if (!songs.some((s) => s.id === id && s.version === song.version)) visited.delete(id);
     }
+    // If the exchange failed at a log-in, the previous member's setlists must still go.
+    if (result.member && setlists.owner()) try { await claim({ db: await dbReady, setlists, member: result.member }); } catch (e) { console.warn(e); }
     await tidyPhone();
     if (result.status === "ok") prefs.set("lastSync", JSON.stringify({ ...rest, at: Date.now() }));
     else prefs.set("lastSync", JSON.stringify({ ...last, status: result.status }));
@@ -464,7 +480,7 @@ async function showSong(id, setId) {
   if (!stored) {
     const title = titles().find((s) => s.id === id)?.title ?? "Song";
     screen(`<header class="songhead${stage}"><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>${turn}`);
-    if (id.startsWith("import-")) return void (document.getElementById("loading").textContent = "This imported song is no longer on this phone.");
+    if (id.startsWith("import-")) return void (document.getElementById("loading").textContent = prefs.get("member") ? "This picture or chart is not on this device. Open it on the device where you added it." : "This imported song is no longer on this phone.");
     const { status, song: got } = await getSong(id);
     if (!here()) return;
     if (status !== "ok") {
@@ -736,7 +752,7 @@ const isCurrent = (set) => set.date >= cutoff();
 const storageFull = "Not saved. This phone's storage is full.";
 const say = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
 async function phoneSongs() {
-  return { saved: new Set((await (await dbReady).all()).map((s) => s.id)), listed: new Set(titles().map((s) => s.id)) };
+  return { saved: new Set((await (await dbReady).all()).map((s) => s.id)), listed: new Set(titles().map((s) => s.id)), member: !!prefs.get("member") };
 }
 const missing = (set, have) => set.songs.filter((s) => songStatus(s, { ...have, current: isCurrent(set) })).length;
 const usedElsewhere = (songId, setId) => Object.values(setlists.list("")).flat().some((s) => s.id !== setId && s.songs.some((x) => x.id === songId));
@@ -765,7 +781,7 @@ function showLive() {
     <form id="newset" class="stack"><input id="name" class="field" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)">
       <button class="main">+ New setlist</button><p id="said" role="status"></p></form>
     <div id="sets"></div>
-    <p class="small">Setlists stay on this phone only. Their songs work without a connection until 30 days after you make the setlist.</p>`);
+    <p class="small">${prefs.get("member") ? "Setlists are on every device where you sign in with your password. Their songs work without a connection until 30 days after the date." : "Setlists stay on this phone only. Their songs work without a connection until 30 days after you make the setlist."}</p>`);
   drawLive();
   drawTeam();
   on("newset", "submit", (e) => {
@@ -780,13 +796,24 @@ async function drawSetlist() {
   if (!document.getElementById("rows")) return;
   const have = await phoneSongs();
   const set = setlists.get(id), rows = document.getElementById("rows");
-  if (!rows || !set || route()[1] !== id) return;
+  if (!rows || route()[1] !== id) return;
+  if (!set) return void (location.hash = "#/live"); // deleted on another device
+  // A name or date changed on another device shows here too, unless it is being edited, so Save cannot undo it.
+  main.querySelector("h1").textContent = setName(set);
+  main.querySelector("header .small").textContent = set.name ? niceDate(set.date) : "";
+  for (const field of ["name", "date"]) {
+    const input = document.getElementById(field);
+    if (input.value === input.defaultValue) input.value = input.defaultValue = set[field];
+  }
   const names = new Map(titles().map((s) => [s.id, s.title]));
   const n = missing(set, have), edit = editing === id;
   const offline = state().status === "offline" ? " No connection." : "";
+  // Pictures and very long charts cannot be fetched; they are only where they were added.
+  const elsewhere = have.member && n > 0 && set.songs.every((s) => s.imported || !missing({ ...set, songs: [s] }, have));
   say("status", !set.songs.length ? "" : !n ? (set.songs.length === 1 ? "1 song saved" : `All ${set.songs.length} songs saved`)
+    : elsewhere ? (n === 1 ? "1 song is on your other device." : `${n} songs are on your other device.`)
     : !isCurrent(set) ? "Over 30 days old. Songs need a connection." : `${n} not saved yet.${offline}`);
-  document.getElementById("retry").hidden = !n || !isCurrent(set);
+  document.getElementById("retry").hidden = !n || elsewhere || !isCurrent(set);
   document.getElementById("retry").textContent = "Try again";
   rows.innerHTML = set.songs.map((s, i) => {
     const title = names.get(s.id) ?? s.title;
@@ -814,7 +841,8 @@ function showSetlist(id) {
       <label class="small" for="name">Name (optional)</label><input id="name" class="field" maxlength="60">
       <label class="small" for="date">Date</label><input type="date" id="date" required value="${set.date}">
       <div class="pair"><button>Save</button><button type="button" id="delete">Delete</button></div><p id="said" role="status"></p></form>`);
-  document.getElementById("name").value = set.name;
+  document.getElementById("name").defaultValue = set.name;
+  document.getElementById("date").defaultValue = set.date;
   drawSetlist();
   on("edit", "click", () => { editing = editing === id ? null : id; showSetlist(id); });
   on("autoplay", "click", (e) => {
@@ -827,6 +855,7 @@ function showSetlist(id) {
     const b = e.target.closest("button");
     if (!b) return;
     const songId = b.dataset.song, step = b.dataset.move;
+    if (!setlists.get(id)) return showSetlist(id);
     if (step) {
       if (!setlists.move(id, songId, Number(step))) return say("status", storageFull);
       await drawSetlist();
@@ -834,7 +863,8 @@ function showSetlist(id) {
       (again.find((x) => x.dataset.move === step && !x.disabled) ?? again.find((x) => !x.disabled))?.focus();
       return;
     }
-    const entry = setlists.get(id).songs.find((s) => s.id === songId);
+    const entry = setlists.get(id)?.songs.find((s) => s.id === songId);
+    if (!entry) return showSetlist(id); // changed on another device
     const lost = entry.imported && !usedElsewhere(songId, id);
     if (!confirm(lost ? "This imported song will be lost for good. Remove it?" : `Remove “${entry.title}” from this setlist?`)) return;
     if (!setlists.drop(id, songId)) return say("status", storageFull);
@@ -844,6 +874,7 @@ function showSetlist(id) {
   on("change", "submit", async (e) => {
     e.preventDefault();
     const now = setlists.get(id), date = document.getElementById("date").value;
+    if (!now) return showSetlist(id);
     if (!setlists.save({ ...now, date, name: document.getElementById("name").value.trim() })) return say("said", storageFull);
     if (date !== now.date) { await tidyPhone(); update(); }
     showSetlist(id);
@@ -851,8 +882,9 @@ function showSetlist(id) {
   });
   on("delete", "click", async () => {
     const now = setlists.get(id);
+    if (!now) return showSetlist(id);
     const lost = now.songs.some((s) => s.imported && !usedElsewhere(s.id, id));
-    if (!confirm("Delete this setlist?" + (lost ? " Imported songs in it are lost for good." : ""))) return;
+    if (!confirm("Delete this setlist?" + (prefs.get("member") ? " It is deleted on your other devices too." : "") + (lost ? " Imported songs in it are lost for good." : ""))) return;
     if (!setlists.remove(id)) return say("said", storageFull);
     await removeUnused(now.songs);
     location.hash = "#/live";
