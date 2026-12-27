@@ -7,20 +7,23 @@ body { margin: 0; overflow-wrap: anywhere; background: var(--bg); color: var(--t
 main { max-width: 1100px; margin: 0 auto; padding: 0 16px 24px; }
 header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: calc(8px + env(safe-area-inset-top)) 0 8px; }
 .bar { display: flex; align-items: center; gap: 8px; }
+h1, h2 { font-weight: 600; }
+.greet { font-size: 16px; font-weight: 400; }
+svg.i { vertical-align: -4px; flex: none; }
+[data-theme-button] { display: flex; align-items: center; justify-content: center; }
 h1 { flex: 1; margin: 0; font-size: 22px; min-width: 0; overflow-wrap: anywhere; }
 button, input, textarea, summary, .item { font: inherit; color: inherit; }
 button, input, summary, .item, .back { min-height: 44px; border-radius: 10px; }
-button, .back { min-width: 44px; border: 1px solid var(--line); background: var(--soft); padding: 0 14px; cursor: pointer; }
-.back { display: flex; align-items: center; justify-content: center; text-decoration: none; color: inherit; font-size: 24px; }
+button, .back { min-width: 44px; border: 1px solid var(--line); background: var(--soft); padding: 0 16px; cursor: pointer; }
+.back { display: flex; align-items: center; justify-content: center; text-decoration: none; color: inherit; }
 button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 700; }
 /* Buttons in the top bar are bare: no box around them. */
 .bar .back, .bar button:not([aria-pressed="true"]) { border-color: transparent; background: transparent; padding: 0 8px; }
-.bar .back { font-size: 32px; }
 input { width: 100%; padding: 0 12px; border: 1px solid var(--line); background: var(--bg); }
 /* iPhone gives a date box its own width, past the edge of the screen. */
 input[type="date"] { display: block; min-width: 0; line-height: 42px; -webkit-appearance: none; appearance: none; }
 ::-webkit-date-and-time-value { margin: 0; }
-textarea { width: 100%; min-height: 55vh; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 18px; }
+textarea { width: 100%; min-height: 55vh; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 18px; }
 summary { display: flex; align-items: center; padding: 0 12px; cursor: pointer; }
 .stack > * { margin: 8px 0; }
 .secret { display: flex; gap: 8px; }
@@ -32,12 +35,12 @@ summary { display: flex; align-items: center; padding: 0 12px; cursor: pointer; 
 .switch::before { content: ""; position: absolute; inset: 3px 0; border: 1px solid var(--line); border-radius: 10px; pointer-events: none; }
 .switch button { flex: 1; padding: 0 6px; border: solid transparent; border-width: 4px; background-color: transparent; background-clip: padding-box; border-radius: 13px; }
 .switch button[aria-pressed="true"] { background-color: var(--text); }
-.options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .list { list-style: none; padding: 0; margin: 8px 0; }
-.item { display: flex; align-items: center; width: 100%; padding: 8px 12px; margin-bottom: 6px; background: var(--soft); text-decoration: none; }
+.item { display: flex; align-items: center; width: 100%; padding: 8px 12px; margin-bottom: 8px; background: var(--soft); text-decoration: none; }
 .warn { border: 2px solid var(--chord); border-radius: 12px; padding: 8px 12px; }
 .small { font-size: 14px; }
-nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 3; }
+nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--bg); border-top: 1px solid var(--soft); padding-bottom: env(safe-area-inset-bottom); z-index: 3; }
 nav a { flex: 1; text-align: center; padding: 12px 0; color: inherit; text-decoration: none; }
 nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 0 3px 0 var(--chord); }
 nav a.new::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 4px; vertical-align: top; border-radius: 50%; background: var(--chord); }
@@ -77,16 +80,16 @@ input.field { width: 100%; padding: 0 12px; border: 1px solid var(--line); backg
 .mark { margin-left: auto; padding-left: 8px; white-space: nowrap; }
 button.main, a.main { justify-content: center; text-align: center; background: var(--text); color: var(--bg); font-weight: 700; }
 ol.list { padding: 0; }
-.edit { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.edit { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .edit .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .edit .name > * { display: block; }
 button:disabled { opacity: 0.4; }
 .turn { position: fixed; left: 0; right: 0; bottom: calc(49px + env(safe-area-inset-bottom)); display: flex; gap: 8px; padding: 4px 16px; background: var(--bg); z-index: 3; }
 .turn > * { flex: 1; }
-.turn .item { justify-content: center; min-height: 44px; margin: 0; font-weight: 700; }
+.turn .item { justify-content: center; gap: 4px; min-height: 44px; margin: 0; font-weight: 700; }
 main:has(.turn) { padding-bottom: 64px; }
 textarea.chart { min-height: 45vh; font: 16px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
-select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; }
+select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
 a.plain { justify-content: center; }
 .shot { display: block; width: 100%; height: auto; margin: 8px 0; border-radius: 8px; }
 input[type="file"] { padding: 10px; }
@@ -107,7 +110,7 @@ input[type="file"] { padding: 10px; }
 #bars { position: absolute; left: 0; right: 0; top: 100%; max-height: 60vh; overflow-y: auto; background: var(--bg); border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .switch #opts { flex: none; width: 44px; }
 .views #beat { padding: 0 4px; }
-.picks { display: flex; align-items: end; gap: 6px; margin-top: 8px; }
+.picks { display: flex; align-items: end; gap: 8px; margin-top: 8px; }
 .picks label { flex: 1; min-width: 0; }
 .picks select { padding: 0 8px; }
 #dots { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

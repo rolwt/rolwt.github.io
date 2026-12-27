@@ -113,6 +113,13 @@ document.addEventListener("keydown", (e) => {
   showBars(false);
   document.getElementById("opts").focus();
 });
+// One set of line icons: typed characters like ☀ and ▾ look different on every phone.
+const icon = (paths) => `<svg class="i" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const SUN = icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>');
+const MOON = icon('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>');
+const LEFT = icon('<path d="m15 18-6-6 6-6"/>'), RIGHT = icon('<path d="m9 18 6-6-6-6"/>'), DOWN = icon('<path d="m6 9 6 6 6-6"/>');
+const NOTE = icon('<circle cx="9" cy="18" r="3.5" fill="currentColor"/><path d="M12.5 18V3"/>');
+const beatFace = (bpm) => `${NOTE} ${bpm ?? "?"}`;
 const choice = (attr, value, label = value) => `<button type="button" data-${attr}="${value}">${label}</button>`;
 const beatName = (bpm) => (bpm ? `♩ ${bpm}, metronome` : "Set the tempo");
 // The ♩ pair, and what goes under it. A song without a tempo also gets a box to type one.
@@ -121,7 +128,7 @@ function beatParts() {
   const pick = (name, label, values, text = String) => `<label><span class="small">${label}</span><select data-bar="${name}">${values.map((v) => `<option value="${v}"${v === bar[name] ? " selected" : ""}>${text(v)}</option>`).join("")}</select></label>`;
   const typed = tempo(song.bpm) !== null ? "" : `<label><span class="small">Tempo</span><input id="tempo" class="field" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="30 to 300" value="${tempoOf(null, prefs.get("bpm:" + id)) ?? ""}"></label>`;
   return {
-    button: `<div class="switch tempo"><button type="button" id="beat" aria-pressed="false" aria-label="${beatName(bpm)}">♩ ${bpm ?? "?"}</button><button type="button" id="opts" aria-expanded="false" aria-controls="bars" aria-label="Metronome options">▾</button></div>`,
+    button: `<div class="switch tempo"><button type="button" id="beat" aria-pressed="false" aria-label="${beatName(bpm)}">${beatFace(bpm)}</button><button type="button" id="opts" aria-expanded="false" aria-controls="bars" aria-label="Metronome options">${DOWN}</button></div>`,
     below: `<div id="dots" role="group" aria-label="Beats" hidden></div><div id="bars" role="group" aria-label="Metronome options" hidden>${typed}<div class="options" id="beats" role="group" aria-label="Metronome">${choice("beat", "flash", "Flash")}${choice("beat", "sound", "Sound")}${choice("beat", "light", "Light")}</div><div class="picks">${pick("time", "Time", TIMES)}${pick("split", "Between beats", SPLITS, (n) => (n === 1 ? "None" : String(n)))}${pick("stop", "Stop after", STOPS, (n) => (n ? `${n} bar${n === 1 ? "" : "s"}` : "Never"))}</div></div><div class="small" id="beatnote" role="status"></div>`,
   };
 }
@@ -131,7 +138,7 @@ main.addEventListener("input", (e) => {
   prefs.set("bpm:" + openSong.id, openSong.bpm ? String(openSong.bpm) : "");
   metronome.stop(); // the old speed; ♩ starts the new one
   const button = document.getElementById("beat");
-  button.textContent = `♩ ${openSong.bpm ?? "?"}`;
+  button.innerHTML = beatFace(openSong.bpm);
   button.setAttribute("aria-label", beatName(openSong.bpm));
   beatNote = "";
   drawBeat();
@@ -183,7 +190,7 @@ function applyLook() {
   document.documentElement.dataset.theme = theme();
   document.documentElement.style.setProperty("--size", prefs.get("size", "20") + "px");
   for (const b of document.querySelectorAll("[data-theme-button]")) {
-    b.textContent = theme() === "dark" ? "☀" : "☾";
+    b.innerHTML = theme() === "dark" ? SUN : MOON;
     b.setAttribute("aria-label", theme() === "dark" ? "Switch to light mode" : "Switch to dark mode");
   }
 }
@@ -333,7 +340,7 @@ async function showSongs() {
   const typing = document.activeElement?.id === "search";
   screen(`<header><div class="bar"><h1>Songs</h1><button type="button" id="update">${syncing ? "Updating…" : "Update"}</button>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" value="${esc(query)}"></header>
-    ${prefs.get("member") ? `<h2>${esc(greeting(prefs.get("member")))}</h2>` : ""}
+    ${prefs.get("member") ? `<h2 class="greet">${esc(greeting(prefs.get("member")))}</h2>` : ""}
     <div id="pins"></div>
     ${problems.map((p) => `<p class="warn">${p}</p>`).join("")}
     <ul class="list" id="list"></ul>
@@ -435,7 +442,7 @@ function inSetlist(id, setId) {
   const at = songs.findIndex((s) => s.id === id);
   if (at < 0) return { turn: "", place: "" };
   const link = (song, label) => song ? `<a class="item" href="#/song/${encodeURIComponent(song.id)}/${encodeURIComponent(setId)}">${label}</a>` : "<span></span>";
-  return { turn: `<div class="turn">${link(songs[at - 1], "‹ Previous")}${link(songs[at + 1], "Next ›")}</div>`, place: `${at + 1} of ${songs.length}` };
+  return { turn: `<div class="turn">${link(songs[at - 1], `${LEFT} Previous`)}${link(songs[at + 1], `Next ${RIGHT}`)}</div>`, place: `${at + 1} of ${songs.length}` };
 }
 
 let loads = 0; // an earlier, slower load of the same song must not draw over a later one
@@ -447,8 +454,8 @@ async function showSong(id, setId) {
   const { turn, place } = setId ? inSetlist(id, setId) : { turn: "", place: "" };
   let stored = await (await dbReady).get(id) ?? visited.get(id);
   if (!here()) return;
-  const back = place ? `<a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">‹</a>`
-    : '<a class="back" href="#/songs" aria-label="Back to songs">‹</a>';
+  const back = place ? `<a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a>`
+    : `<a class="back" href="#/songs" aria-label="Back to songs">${LEFT}</a>`;
   if (!stored) {
     const title = titles().find((s) => s.id === id)?.title ?? "Song";
     screen(`<header class="songhead"><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>${turn}`);
@@ -484,7 +491,7 @@ async function showSong(id, setId) {
   const { button, below } = beatParts();
   screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead"><div class="bar">${back}<h1>${esc(song.title)}</h1>
       <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}</div>
-    <div class="small">${esc([place, song.keyLine, song.subtitle].filter(Boolean).join(" · "))}</div>
+    <div class="small">${esc([place, tempo(song.bpm) === null ? song.keyLine : song.keyLine.replace(/\s*\d+(\.\d+)?\s*bpm/i, ""), song.subtitle].filter(Boolean).join(" · "))}</div>
     <div class="views"><div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>${button}</div>
     ${below}
     <div id="panel" hidden><div class="options" role="group" aria-label="Text size">${SIZES.map((s) => choice("size", s)).join("")}</div>
@@ -590,7 +597,7 @@ function showTeamNote(id, date, message = "") {
   flash = "";
   const note = team.get(id), draft = team.draft(id), key = team.key(id), member = prefs.get("member", "");
   const day = draft?.date ?? note?.date ?? date;
-  const header = (title) => `<header><div class="bar"><a class="back" href="#/notes" aria-label="Back to notes">‹</a><h1>${esc(title)}</h1>${themeButton}</div>
+  const header = (title) => `<header><div class="bar"><a class="back" href="#/notes" aria-label="Back to notes">${LEFT}</a><h1>${esc(title)}</h1>${themeButton}</div>
     <div class="small">Team note · everyone signed in can read this</div></header>`;
   if (!dayShape.test(day)) return screen(`${header("Team note")}<p>This note was erased, is over 30 days old, or is not on this phone yet.</p>`);
   if (note && !team.canChange(id, member)) {
@@ -672,7 +679,7 @@ async function manageNote(id, date, act) {
 function showNote(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return void (location.hash = "#/notes");
   openNote = date;
-  screen(`<header><div class="bar"><a class="back" href="#/notes" aria-label="Back to notes">‹</a><h1>${esc(niceDate(date))}</h1>${themeButton}</div>
+  screen(`<header><div class="bar"><a class="back" href="#/notes" aria-label="Back to notes">${LEFT}</a><h1>${esc(niceDate(date))}</h1>${themeButton}</div>
     <div class="small">My note · only on this phone</div><div class="small" id="saved" role="status"></div></header>
     <textarea id="text" aria-label="Notes or line-up" placeholder="Type anything: songs, keys, singers, notes…"></textarea>
     <details><summary>Change date</summary><form id="change" class="stack"><input type="date" id="to" aria-label="New date" required value="${date}"><button>Move to this date</button><p id="moved" role="alert"></p></form></details>`);
@@ -728,7 +735,7 @@ function showLive() {
     <form id="newset" class="stack"><input id="name" class="field" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)">
       <button class="main">+ New setlist</button><p id="said" role="status"></p></form>
     <div id="sets"></div>
-    <p class="small">Setlists stay on this phone only. Their songs work without a connection until 30 days after the date.</p>`);
+    <p class="small">Setlists stay on this phone only. Their songs work without a connection until 30 days after you make the setlist.</p>`);
   drawLive();
   drawTeam();
   on("newset", "submit", (e) => {
@@ -766,7 +773,7 @@ function showSetlist(id) {
   const set = setlists.get(id);
   if (!set) return void (location.hash = "#/live");
   const to = encodeURIComponent(id);
-  screen(`<header><div class="bar"><a class="back" href="#/live" aria-label="Back to setlists">‹</a><h1>${esc(setName(set))}</h1>
+  screen(`<header><div class="bar"><a class="back" href="#/live" aria-label="Back to setlists">${LEFT}</a><h1>${esc(setName(set))}</h1>
       <button type="button" id="edit" aria-pressed="${editing === id}">${editing === id ? "Done" : "Edit"}</button>${themeButton}</div>
     <div class="small">${set.name ? esc(niceDate(set.date)) : ""}</div></header>
     <p class="small" id="status" role="status"></p><button type="button" id="retry" hidden>Try again</button>
@@ -829,7 +836,7 @@ async function showAdd(setId) {
   if (route()[0] !== "live-add") return;
   const songs = [...titles(), ...imports.map((s) => ({ id: s.id, title: s.title, imported: true }))].sort((a, b) => a.title.localeCompare(b.title));
   const marks = new Map(set.songs.map((s) => [s.id, "✓ Added"]));
-  screen(`<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">‹</a><h1>Add song</h1>${themeButton}</div>
+  screen(`<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a><h1>Add song</h1>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs"></header>
     <ul class="list" id="list"></ul><p id="said" role="status"></p>`);
   const search = document.getElementById("search");
@@ -864,7 +871,7 @@ const pictureHtml = (blobs) => blobs.map((blob, i) => {
 
 function showImport(setId) {
   if (!setlists.get(setId)) return void (location.hash = "#/live");
-  const header = (step) => `<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">‹</a><h1>Import song</h1>${themeButton}</div>
+  const header = (step) => `<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a><h1>Import song</h1>${themeButton}</div>
     <div class="small">${step}</div></header>`;
   const typed = { pasted: "", title: "", key: "" };
   let mode = "paste", shots = [];
