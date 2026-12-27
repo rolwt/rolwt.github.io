@@ -1,7 +1,7 @@
 import { SCRIPT_URL, ALERT_KEY } from "../config.js";
 import { parseSong } from "./parse-song.js";
 import { renderSong, escapeHtml as esc, matches } from "./render-song.js";
-import { createNotes, createTeam, localDate, cutoff, greeting } from "./notes.js";
+import { createNotes, createTeam, localDate, cutoff, greeting, seenLine } from "./notes.js";
 import { createSetlists, songStatus } from "./setlists.js";
 import { openSongsDb } from "./songs-db.js";
 import { syncSongs, fetchSong, fetchNotes, tidy, postToScript } from "./sync.js";
@@ -262,6 +262,7 @@ function update(code = prefs.get("code"), onProgress = () => {}) {
     await tidyPhone();
     if (result.status === "ok") prefs.set("lastSync", JSON.stringify({ ...rest, at: Date.now() }));
     else prefs.set("lastSync", JSON.stringify({ ...last, status: result.status }));
+    if (result.status === "ok" && team.unsent(prefs.get("member", "")).length) refreshNotes(); // openings from offline
     return result;
   })().finally(() => { syncing = null; if (!prefs.get("code")) return; if (route()[0] === "songs") showSongs(); if (route()[0] === "live") drawLive(); if (route()[0] === "live" && route()[1]) drawSetlist(); drawTeam(); if (route()[0] === "note-team" && !document.getElementById("post")) showTeamNote(route()[1], route()[2]); });
   return syncing;
@@ -538,6 +539,9 @@ function drawTeam() {
   const pins = document.getElementById("pins");
   if (pins) pins.innerHTML = teamCards(team.pinned(), "Pinned");
   showTeamList();
+  // Never for a newer revision: the old text is still on screen.
+  const box = document.getElementById("seenby"), shown = box && team.get(route()[1]);
+  if (shown && String(shown.rev) === box.dataset.rev) drawSeen(shown);
   // The dot on the Notes tab: something new since Notes was last on screen.
   let unseen = prefs.get("code") ? team.unseen() : [];
   if (unseen.length && route()[0] === "notes") { team.markSeen(unseen[0].createdAt); unseen = []; }
@@ -603,8 +607,10 @@ function showTeamNote(id, date, message = "") {
   if (note && !team.canChange(id, member)) {
     if (draft && moveDraft(id, day)) return;
     const unsavedText = draft ? `<p class="warn">Your unposted text could not be moved. Copy it now.</p><p class="teamtext">${esc(draft.text)}</p>` : "";
-    screen(`${header(niceDate(day))}<h2 class="title">${esc(note.title)}</h2><p class="teamtext">${esc(note.text)}</p><p class="small">${esc(byline(note))}</p>${unsavedText}
+    screen(`${header(niceDate(day))}<h2 class="title">${esc(note.title)}</h2><p class="teamtext">${esc(note.text)}</p><p class="small">${esc(byline(note))}</p><p class="small" id="seenby"></p>${unsavedText}
       ${prefs.get("admin") ? `<div class="stack">${pinButton(note)}<button type="button" id="adminerase">Erase note</button></div><p id="said" role="status">${esc(message)}</p>` : ""}`);
+    drawSeen(note);
+    if (team.opened(id, member)) refreshNotes();
     on("pin", "click", () => manageNote(id, date, note.pinned ? "unpin" : "pin"));
     on("adminerase", "click", () => { if (confirm("Erase this note for everyone?")) manageNote(id, date, "erase"); });
     return;
@@ -613,7 +619,8 @@ function showTeamNote(id, date, message = "") {
     <form id="post" class="stack"><label for="title">Title</label><input id="title" class="field" maxlength="80">
     <label for="text">Note</label><textarea id="text" class="short" placeholder="Announcement, line-up, rehearsal time…"></textarea>
     ${member ? `<p class="small">Signed: ${esc(member)}</p>` : '<label for="who">Your name</label><input id="who" class="field" maxlength="40" autocomplete="name">'}
-    <button id="send">Post for everyone</button>${note ? '<button type="button" id="erase">Erase note</button>' : ""}${note && prefs.get("admin") ? pinButton(note) : ""}<p id="said" role="status"></p></form>`);
+    <button id="send">Post for everyone</button>${note ? '<button type="button" id="erase">Erase note</button>' : ""}${note && prefs.get("admin") ? pinButton(note) : ""}<p id="said" role="status"></p></form><p class="small" id="seenby"></p>`);
+  drawSeen(note);
   const title = document.getElementById("title"), text = document.getElementById("text"), who = document.getElementById("who");
   const said = document.getElementById("said"), buttons = [...document.querySelectorAll("#post button")];
   title.value = draft?.title ?? note?.title ?? "";
@@ -657,6 +664,14 @@ function showTeamNote(id, date, message = "") {
   on("post", "submit", (e) => { e.preventDefault(); post(false); });
   on("erase", "click", () => { if (confirm("Erase this note for everyone?")) post(true); });
   on("pin", "click", () => manageNote(id, date, note.pinned ? "unpin" : "pin"));
+}
+
+// Who has opened the revision on screen.
+function drawSeen(note) {
+  const box = document.getElementById("seenby");
+  box.textContent = seenLine(note);
+  box.hidden = !box.textContent;
+  box.dataset.rev = note?.rev ?? "";
 }
 
 const pinButton = (note) => `<button type="button" id="pin">${note.pinned ? "Unpin" : "Pin to top"}</button>`;
@@ -979,8 +994,10 @@ async function refreshNotes(alert = "") {
   const code = prefs.get("code"), before = posted, old = localStorage.getItem("team:notes");
   if (!code || (asking && !alert)) return null;
   asking = true;
-  const reply = await fetchNotes({ post, code, alert });
+  const member = prefs.get("member", ""), seen = team.unsent(member);
+  const reply = await fetchNotes({ post, code, alert, seen });
   asking = false;
+  if (reply?.seen === true) team.sent(member, seen);
   if (!reply || before !== posted || code !== prefs.get("code")) return reply;
   posted++; // a song update that began earlier must not put older notes back
   keepTeam(reply.notes, reply.member, reply.admin);

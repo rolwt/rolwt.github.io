@@ -66,9 +66,9 @@ export async function fetchSong({ post, code, id }) {
 
 // Team notes without the songs. Null when there is nothing to use.
 // The empty have and want stop a script from before alerts sending every song.
-export async function fetchNotes({ post, code, alert }) {
+export async function fetchNotes({ post, code, alert, seen }) {
   try {
-    const reply = await post({ code, notes: true, have: {}, want: [], ...(alert && { alert }) });
+    const reply = await post({ code, notes: true, have: {}, want: [], ...(alert && { alert }), ...(seen?.length && { seen }) });
     return reply?.ok === true && Array.isArray(reply.notes) ? reply : null;
   } catch {
     return null;

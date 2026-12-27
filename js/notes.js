@@ -30,6 +30,8 @@ export function createNotes(storage) {
   };
 }
 
+export const seenLine = (note) => (note?.seenBy ? (note.seenBy.length ? "Seen by " + note.seenBy.join(", ") : "Not seen by anyone yet") : "");
+
 // Team notes: a copy of what the script sent, what this phone typed but has not posted,
 // and the key for each note written here. Holding the key is what allows changing a note.
 export function createTeam(storage) {
@@ -50,8 +52,22 @@ export function createTeam(storage) {
     return false;
   };
   const removeDraft = (id) => { held.delete(id); storage.removeItem("team:draft:" + id); };
+  // Openings the script has not confirmed yet; kept in memory too, for when the phone is full.
+  let queue = read("team:opened", []);
+  const setQueue = (next) => { queue = next; write("team:opened", JSON.stringify(queue)); };
+  const same = (a, b) => a.id === b.id && a.rev === b.rev;
   return {
     draft, saveDraft, removeDraft,
+    opened(id, member) {
+      const note = cached().find((n) => n.id === id);
+      if (!member || !note || note.mine || note.seenBy?.some((n) => n.toLowerCase() === member.toLowerCase())) return false;
+      const entry = { id, rev: note.rev, by: member };
+      if (queue.some((q) => same(q, entry) && q.by === member)) return false;
+      setQueue([...queue, entry]);
+      return true;
+    },
+    unsent: (member) => queue.filter((q) => q.by === member).map(({ id, rev }) => ({ id, rev })),
+    sent: (member, items) => setQueue(queue.filter((q) => q.by !== member || !items.some((i) => same(i, q)))),
     unsaved: () => held.size > 0,
     get: (id) => cached().find((n) => n.id === id),
     replace: (notes, limit = "") => write("team:notes", JSON.stringify(notes.filter((n) => keep(n, limit)))),
