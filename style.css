@@ -95,6 +95,9 @@ button.danger { display: block; width: 100%; margin-top: 24px; background: trans
 .edit { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .edit .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .edit .name > * { display: block; }
+.edit .name { flex-basis: 100%; }
+.edit { flex-wrap: wrap; }
+.edit select { flex: 1; width: auto; }
 button:disabled { opacity: 0.4; }
 .turn { position: fixed; left: 0; right: 0; bottom: calc(49px + env(safe-area-inset-bottom)); display: flex; gap: 8px; padding: 4px 16px; background: var(--bg); z-index: 3; }
 .turn > * { flex: 1; }

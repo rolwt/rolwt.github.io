@@ -444,7 +444,7 @@ function drawSong() {
   const view = prefs.get("view", "both");
   const letters = prefs.get("letters") === "on";
   const major = KEYS.includes(song.key) ? song.key : "";
-  const key = prefs.get("key:" + id, major);
+  const key = openSong.gig || prefs.get("key:" + id, major);
   const body = document.getElementById("song");
   body.className = "view-" + view;
   body.innerHTML = renderSong(song, view, letters && key ? (c) => toLetters(c, key) : undefined);
@@ -511,14 +511,15 @@ async function showSong(id, setId) {
     }
     stored = got;
   }
-  const open = (song) => (openSong = { id, song, bar: readBar(prefs.get("bars:" + id), song.time), bpm: tempoOf(song.bpm, prefs.get("bpm:" + id)) });
+  const gig = setId ? setlists.get(setId)?.songs.find((s) => s.id === id)?.key : undefined;
+  const open = (song) => (openSong = { id, song, setId, gig, bar: readBar(prefs.get("bars:" + id), song.time), bpm: tempoOf(song.bpm, prefs.get("bpm:" + id)) });
   const autoStart = () => { if (autoplay && place && document.visibilityState === "visible") startBeat(); };
   if (stored.images) {
     // An imported screenshot is shown as it is; pinch to zoom.
     open({ bpm: null, time: null });
     const { button, below } = beatParts();
     screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead${stage}"><div class="bar">${back}<h1>${esc(stored.title)}</h1>${themeButton}${more}</div>
-      <div class="small">${esc([place, "Key: " + stored.key].filter(Boolean).join(" · "))}</div><div class="views">${button}</div>${below}<div class="small" id="wake" role="status"></div></header>
+      <div class="small">${esc([place, gig && gig !== stored.key ? `Key: ${gig} (chart in ${stored.key})` : "Key: " + stored.key].filter(Boolean).join(" · "))}</div><div class="views">${button}</div>${below}<div class="small" id="wake" role="status"></div></header>
       ${pictureHtml(stored.images)}${turn}`);
     drawDots();
     wake.enable();
@@ -527,7 +528,9 @@ async function showSong(id, setId) {
   const song = parseSong(stored.title, stored.html);
   open(song);
   const { button, below } = beatParts();
-  const line = [place, tempo(song.bpm) === null ? song.keyLine : song.keyLine.replace(/\s*\d+(\.\d+)?\s*bpm/i, "")].filter(Boolean).join(" · ");
+  const written = tempo(song.bpm) === null ? song.keyLine : song.keyLine.replace(/\s*\d+(\.\d+)?\s*bpm/i, "");
+  const keyed = !gig ? written : song.key ? written.replace(/(key\s*:\s*)[A-G][b#♭♯]?m?/i, `$1${gig}`) : [`Key: ${gig}`, written].filter(Boolean).join(" ");
+  const line = [place, keyed].filter(Boolean).join(" · ");
   const sub = song.subtitle ? `<span class="sub">${line ? " · " : ""}${esc(song.subtitle)}</span>` : "";
   screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead${stage}"><div class="bar">${back}<h1>${esc(song.title)}</h1>
       <button type="button" id="aa" aria-expanded="false" aria-controls="panel">Aa</button>${themeButton}${more}</div>
@@ -570,7 +573,14 @@ main.addEventListener("click", (e) => {
   if (view) prefs.set("view", view);
   if (size) prefs.set("size", size);
   if (letters) prefs.set("letters", letters);
-  if (key) prefs.set("key:" + openSong.id, key);
+  // In a setlist with its own key, picking another changes that setlist's key.
+  if (key && openSong.gig) {
+    if (setlists.setKey(openSong.setId, openSong.id, key)) {
+      const head = main.querySelector("header .small");
+      head.firstChild.textContent = head.firstChild.textContent.replace(`Key: ${openSong.gig}`, `Key: ${key}`);
+      openSong.gig = key;
+    }
+  } else if (key) prefs.set("key:" + openSong.id, key);
   applyLook();
   drawSong();
   if (scrolled && top) main.querySelector(`#song section[data-i="${top.dataset.i}"]`)?.scrollIntoView();
@@ -773,7 +783,7 @@ const storageFull = "Not saved. This phone's storage is full.";
 const say = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
 async function phoneSongs() {
   const all = await (await dbReady).all();
-  return { saved: new Set(all.map((s) => s.id)), keys: new Map(all.map((s) => [s.id, s.html ? parseSong(s.title, s.html).key : s.key])), listed: new Set(titles().map((s) => s.id)), member: !!prefs.get("member") };
+  return { saved: new Set(all.map((s) => s.id)), listed: new Set(titles().map((s) => s.id)), member: !!prefs.get("member") };
 }
 const missing = (set, have) => set.songs.filter((s) => songStatus(s, { ...have, current: isCurrent(set) })).length;
 const usedElsewhere = (songId, setId) => Object.values(setlists.list("")).flat().some((s) => s.id !== setId && s.songs.some((x) => x.id === songId));
@@ -842,11 +852,10 @@ async function drawSetlist() {
     const title = names.get(s.id) ?? s.title;
     const note = [s.imported ? "Imported" : "", songStatus(s, { ...have, current: isCurrent(set) })].filter(Boolean).join(" · ");
     const text = `<strong>${i + 1}. ${esc(title)}</strong><span class="small">${esc(note)}</span>`;
-    const key = have.keys.get(s.id);
     const data = `data-song="${esc(s.id)}"`;
     return edit
-      ? `<li class="edit"><span class="name">${text}</span><button type="button" data-move="-1" ${data} aria-label="Move ${esc(title)} up"${i ? "" : " disabled"}>↑</button><button type="button" data-move="1" ${data} aria-label="Move ${esc(title)} down"${i < set.songs.length - 1 ? "" : " disabled"}>↓</button><button type="button" data-drop ${data} aria-label="Remove ${esc(title)}">Remove</button></li>`
-      : `<li><a class="item two" href="#/song/${encodeURIComponent(s.id)}/${encodeURIComponent(id)}">${key ? `<span class="key">Key ${esc(key)}</span>` : ""}${text}</a></li>`;
+      ? `<li class="edit"><span class="name">${text}</span><select data-song="${esc(s.id)}" aria-label="Key for ${esc(title)}"><option value="">No key</option>${KEYS.map((k) => `<option value="${k}"${k === s.key ? " selected" : ""}>Key ${k}</option>`).join("")}</select><button type="button" data-move="-1" ${data} aria-label="Move ${esc(title)} up"${i ? "" : " disabled"}>↑</button><button type="button" data-move="1" ${data} aria-label="Move ${esc(title)} down"${i < set.songs.length - 1 ? "" : " disabled"}>↓</button><button type="button" data-drop ${data} aria-label="Remove ${esc(title)}">Remove</button></li>`
+      : `<li><a class="item two" href="#/song/${encodeURIComponent(s.id)}/${encodeURIComponent(id)}">${s.key ? `<span class="key">Key ${esc(s.key)}</span>` : ""}${text}</a></li>`;
   }).join("") || '<li class="small">No songs yet. Tap + Add song.</li>';
 }
 
@@ -899,6 +908,10 @@ function showSetlist(id) {
     e.target.setAttribute("aria-pressed", autoplay);
   });
   on("retry", "click", (e) => { e.target.textContent = "Updating…"; update(); });
+  on("rows", "change", (e) => {
+    const { song } = e.target.dataset;
+    if (song && !setlists.setKey(id, song, e.target.value)) say("status", storageFull);
+  });
   on("rows", "click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;

@@ -59,6 +59,8 @@ export function createSetlists(storage, onChange = () => {}) {
       return next;
     }),
     drop: (id, songId) => change(id, (songs) => songs.filter((s) => s.id !== songId)),
+    // The key this setlist's singer wants; other setlists keep their own. "" takes it off.
+    setKey: (id, songId, key) => change(id, (songs) => songs.map((s) => (s.id === songId ? { ...s, key: key || undefined } : s))),
     uses: (songId) => all().some((s) => s.songs.some((x) => x.id === songId)),
     wanted: (limit) => new Set(all().filter((s) => s.date >= limit).flatMap((s) => s.songs.filter((x) => !x.imported).map((x) => x.id))),
   };
