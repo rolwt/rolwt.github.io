@@ -1,5 +1,5 @@
-:root { --bg: #FFFFFF; --text: #1B1B1B; --chord: #0B4FB3; --soft: #F0F1F4; --line: #858B95; --size: 20px; color-scheme: light; }
-:root[data-theme="dark"] { --bg: #121417; --text: #F2F2EE; --chord: #7FB6FF; --soft: #1F2329; --line: #6B7480; color-scheme: dark; }
+:root { --bg: #FFFFFF; --text: #1B1B1B; --chord: #0B4FB3; --soft: #F0F1F4; --line: #858B95; --danger: #B3261E; --size: 20px; color-scheme: light; }
+:root[data-theme="dark"] { --bg: #121417; --text: #F2F2EE; --chord: #7FB6FF; --soft: #1F2329; --line: #6B7480; --danger: #FFB4AB; color-scheme: dark; }
 * { box-sizing: border-box; }
 @font-face { font-family: Nunito; src: url(fonts/nunito-latin.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
 body { margin: 0; overflow-wrap: anywhere; background: var(--bg); color: var(--text); font: 17px/1.4 Nunito, ui-rounded, system-ui, sans-serif;
@@ -90,6 +90,8 @@ input.field { width: 100%; padding: 0 12px; border: 1px solid var(--line); backg
 .mark { margin-left: auto; padding-left: 8px; white-space: nowrap; }
 button.main, a.main { justify-content: center; text-align: center; background: var(--text); color: var(--bg); font-weight: 700; }
 ol.list { padding: 0; }
+.item .key { float: right; margin-left: 8px; font-weight: 700; }
+button.danger { display: block; width: 100%; margin-top: 24px; background: transparent; border-color: var(--danger); color: var(--danger); }
 .edit { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .edit .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .edit .name > * { display: block; }

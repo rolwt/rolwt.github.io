@@ -772,7 +772,8 @@ const isCurrent = (set) => set.date >= cutoff();
 const storageFull = "Not saved. This phone's storage is full.";
 const say = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
 async function phoneSongs() {
-  return { saved: new Set((await (await dbReady).all()).map((s) => s.id)), listed: new Set(titles().map((s) => s.id)), member: !!prefs.get("member") };
+  const all = await (await dbReady).all();
+  return { saved: new Set(all.map((s) => s.id)), keys: new Map(all.map((s) => [s.id, s.html ? parseSong(s.title, s.html).key : s.key])), listed: new Set(titles().map((s) => s.id)), member: !!prefs.get("member") };
 }
 const missing = (set, have) => set.songs.filter((s) => songStatus(s, { ...have, current: isCurrent(set) })).length;
 const usedElsewhere = (songId, setId) => Object.values(setlists.list("")).flat().some((s) => s.id !== setId && s.songs.some((x) => x.id === songId));
@@ -824,8 +825,8 @@ async function drawSetlist() {
   main.querySelector("h1").textContent = setName(set);
   main.querySelector("header .small").textContent = set.name ? niceDate(set.date) : "";
   for (const field of ["name", "date"]) {
-    const input = document.getElementById(field);
-    if (input.value === input.defaultValue) input.value = input.defaultValue = set[field];
+    const input = document.getElementById(field); // only there while editing
+    if (input && input.value === input.defaultValue) input.value = input.defaultValue = set[field];
   }
   const names = new Map(titles().map((s) => [s.id, s.title]));
   const n = missing(set, have), edit = editing === id;
@@ -841,32 +842,57 @@ async function drawSetlist() {
     const title = names.get(s.id) ?? s.title;
     const note = [s.imported ? "Imported" : "", songStatus(s, { ...have, current: isCurrent(set) })].filter(Boolean).join(" · ");
     const text = `<strong>${i + 1}. ${esc(title)}</strong><span class="small">${esc(note)}</span>`;
+    const key = have.keys.get(s.id);
     const data = `data-song="${esc(s.id)}"`;
     return edit
       ? `<li class="edit"><span class="name">${text}</span><button type="button" data-move="-1" ${data} aria-label="Move ${esc(title)} up"${i ? "" : " disabled"}>↑</button><button type="button" data-move="1" ${data} aria-label="Move ${esc(title)} down"${i < set.songs.length - 1 ? "" : " disabled"}>↓</button><button type="button" data-drop ${data} aria-label="Remove ${esc(title)}">Remove</button></li>`
-      : `<li><a class="item two" href="#/song/${encodeURIComponent(s.id)}/${encodeURIComponent(id)}">${text}</a></li>`;
+      : `<li><a class="item two" href="#/song/${encodeURIComponent(s.id)}/${encodeURIComponent(id)}">${key ? `<span class="key">Key ${esc(key)}</span>` : ""}${text}</a></li>`;
   }).join("") || '<li class="small">No songs yet. Tap + Add song.</li>';
 }
 
+let moved; // the pending tidy after a setlist's date changes
 function showSetlist(id) {
   const set = setlists.get(id);
   if (!set) return void (location.hash = "#/live");
   const to = encodeURIComponent(id);
+  const editNow = editing === id;
+  // The name, date and Delete show only while editing, so the screen used during a service is just the songs.
   screen(`<header><div class="bar"><a class="back" href="#/live" aria-label="Back to setlists">${LEFT}</a><h1>${esc(setName(set))}</h1>
-      <button type="button" id="edit" aria-pressed="${editing === id}">${editing === id ? "Done" : "Edit"}</button>${themeButton}</div>
+      <button type="button" id="edit" aria-pressed="${editNow}">${editNow ? "Done" : "Edit"}</button>${themeButton}</div>
     <div class="small">${set.name ? esc(niceDate(set.date)) : ""}</div></header>
     <p class="small" id="status" role="status"></p><button type="button" id="retry" hidden>Try again</button>
-    <div class="options"><button type="button" id="autoplay" aria-pressed="${autoplay}">Autoplay metronome</button></div>
-    <ol class="list" id="rows"></ol>
-    <div class="stack"><a class="item main" href="#/live-add/${to}">+ Add song</a><a class="item plain" href="#/live-import/${to}">Import song</a></div>
-    <form id="change" class="stack">
+    ${editNow ? `<form id="change" class="stack">
       <label class="small" for="name">Name (optional)</label><input id="name" class="field" maxlength="60">
       <label class="small" for="date">Date</label><input type="date" id="date" required value="${set.date}">
-      <div class="pair"><button>Save</button><button type="button" id="delete">Delete</button></div><p id="said" role="status"></p></form>`);
-  document.getElementById("name").defaultValue = set.name;
-  document.getElementById("date").defaultValue = set.date;
+      <p class="small" id="said" role="status"></p></form>`
+    : `<div class="options"><button type="button" id="autoplay" aria-pressed="${autoplay}">Autoplay metronome</button></div>`}
+    <ol class="list" id="rows"></ol>
+    <div class="stack"><a class="item plain" href="#/live-add/${to}">+ Add song</a>
+      ${editNow ? '<button type="button" id="delete" class="danger">Delete setlist</button>' : ""}</div>`);
+  if (editNow) {
+    document.getElementById("name").defaultValue = set.name;
+    document.getElementById("date").defaultValue = set.date;
+  }
   drawSetlist();
-  on("edit", "click", () => { editing = editing === id ? null : id; showSetlist(id); });
+  // Saves what is in the boxes. False if the phone could not, so Done keeps them on screen.
+  const keep = () => {
+    const now = setlists.get(id), name = document.getElementById("name"), day = document.getElementById("date");
+    if (!now || !name) return true;
+    const next = { ...now, name: name.value.trim(), date: day.value || now.date };
+    if (next.name === now.name && next.date === now.date) return true;
+    if (!setlists.save(next)) { say("said", storageFull); return false; }
+    name.defaultValue = name.value;
+    day.defaultValue = day.value = next.date;
+    main.querySelector("h1").textContent = setName(next);
+    main.querySelector("header .small").textContent = next.name ? niceDate(next.date) : "";
+    say("said", "Saved");
+    // A phone's date wheel reports every step, so songs are fetched or dropped only once it rests.
+    if (next.date !== now.date) { clearTimeout(moved); moved = setTimeout(async () => { await tidyPhone(); update(); }, 1500); }
+    return true;
+  };
+  on("edit", "click", () => { if (!keep()) return; editing = editing === id ? null : id; showSetlist(id); });
+  on("change", "change", keep);
+  on("change", "submit", (e) => { e.preventDefault(); keep(); }); // the keyboard's Return key
   on("autoplay", "click", (e) => {
     autoplay = !autoplay;
     prefs.set("autoplay", autoplay ? "on" : "off");
@@ -893,15 +919,6 @@ function showSetlist(id) {
     await removeUnused([entry]);
     drawSetlist();
   });
-  on("change", "submit", async (e) => {
-    e.preventDefault();
-    const now = setlists.get(id), date = document.getElementById("date").value;
-    if (!now) return showSetlist(id);
-    if (!setlists.save({ ...now, date, name: document.getElementById("name").value.trim() })) return say("said", storageFull);
-    if (date !== now.date) { await tidyPhone(); update(); }
-    showSetlist(id);
-    say("said", "Saved");
-  });
   on("delete", "click", async () => {
     const now = setlists.get(id);
     if (!now) return showSetlist(id);
@@ -923,6 +940,7 @@ async function showAdd(setId) {
   const marks = new Map(set.songs.map((s) => [s.id, "Added"]));
   screen(`<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a><h1>Add song</h1>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs"></header>
+    <a class="item plain" href="#/live-import/${encodeURIComponent(setId)}">Import a new song</a>
     <ul class="list" id="list"></ul><p id="said" role="status"></p>`);
   const search = document.getElementById("search");
   const list = () => {
