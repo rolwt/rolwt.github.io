@@ -610,7 +610,7 @@ function showTeamList() {
   if (!box) return;
   const { upcoming, past } = team.list(localDate(new Date()));
   const pinned = teamCards(team.pinned(), "Pinned");
-  box.innerHTML = `<h2>Team notes</h2>${pinned}${dateLists(teamItems, upcoming, past) || (pinned ? "" : '<p class="small">No team notes yet.</p>')}<p class="small">Everyone can read team notes. Only the writer can change one${prefs.get("member") ? "" : ", on the same phone"}. Phones keep them for 30 days, pinned ones until they are unpinned.</p>`;
+  box.innerHTML = `<h2>Team notes</h2>${pinned}${dateLists(teamItems, upcoming, past) || (pinned ? "" : '<p class="small">No team notes yet.</p>')}`;
 }
 
 function showNotes() {
@@ -619,18 +619,19 @@ function showNotes() {
   screen(`<header><div class="bar"><h1>Notes</h1>${prefs.get("code") ? updateButton() : ""}${themeButton}</div></header>
     <p class="small" id="updated" role="status"></p>
     <div id="alerts"></div>
-    <form id="new" class="stack"><label for="date">Date</label><input type="date" id="date" required value="${localDate(new Date())}">
-      <div class="pair"><button value="note-team">+ Team note</button><button value="note">+ My note</button></div></form>
+    <form id="new" class="stack"><div class="pair"><button value="note-team">+ Team note</button><button value="note">+ My note</button></div>
+      <details><summary>For another date</summary><input type="date" id="date" aria-label="Date of the new note" value="${localDate(new Date())}"></details></form>
     <div id="team"></div>
     <h2>My notes</h2>
     ${dateLists(dateItems, dated(upcoming), dated(past)) || '<p class="small">No notes yet.</p>'}
-    <p class="small">My notes stay on this phone only. Removing the app erases them.</p>`);
+    <p class="small">My notes stay on this phone only. Removing the app erases them.</p>
+    <details><summary>About team notes</summary><p class="small">Everyone can read team notes. Only the writer can change one${prefs.get("member") ? "" : ", on the same phone"}. Phones keep them for 30 days, pinned ones until they are unpinned.</p></details>`);
   drawTeam();
   drawAlerts();
   if (prefs.get("code")) onUpdate("updated");
   on("new", "submit", (e) => {
     e.preventDefault();
-    const date = document.getElementById("date").value;
+    const date = document.getElementById("date").value || localDate(new Date()); // a cleared box means today
     location.hash = e.submitter?.value === "note" ? `#/note/${date}` : `#/note-team/${crypto.randomUUID()}/${date}`;
   });
 }
