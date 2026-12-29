@@ -96,8 +96,9 @@ function pair(chordLineSrc, lyricLine) {
   return { type: "pair", chords, lyric };
 }
 
-export function parseSong(title, html) {
-  const lines = htmlToLines(html);
+export const parseSong = (title, html) => parseLines(title, htmlToLines(html));
+
+export function parseLines(title, lines) {
   const filled = lines.filter((l) => lineText(l).trim()).slice(0, 6);
   const keyLineSrc = filled.find((l) => /^\s*key\s*:/i.test(lineText(l)));
   const keyLine = keyLineSrc ? lineText(keyLineSrc).trim().replace(/\s+/g, " ") : "";
