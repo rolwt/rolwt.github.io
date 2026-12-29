@@ -290,11 +290,13 @@ function update(code = prefs.get("code"), onProgress = () => {}) {
   return syncing;
 }
 
-const updateButton = () => `<button type="button" id="update">${syncing ? "Updating…" : "Update"}</button>`;
+// Hopping notes stand in for a "working" message; the words stay for screen readers. The next message replaces both.
+const hopping = (words) => `<span class="notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♬</i></span><span class="unseen">${words}</span>`;
+const updateButton = () => `<button type="button" id="update">${syncing ? hopping("Updating…") : "Update"}</button>`;
 // The same button on every tab. Live and Notes have no song status line, so there a tap says how it went.
 function onUpdate(said) {
   on("update", "click", async (e) => {
-    e.target.textContent = "Updating…";
+    e.currentTarget.innerHTML = hopping("Updating…");
     newVersion();
     const result = await update();
     if (!said || !result) return;
@@ -346,8 +348,7 @@ function showSetup() {
     const status = document.getElementById("status"), go = document.getElementById("go");
     if (!SCRIPT_URL) return void (status.textContent = "This app is not connected to the songs yet.");
     go.disabled = true;
-    // Notes stand in for the words, which stay for screen readers. The next message replaces both.
-    status.innerHTML = `<span class="notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♬</i></span><span class="unseen">Logging in…</span>`;
+    status.innerHTML = hopping("Logging in…");
     await syncing; // an update still running with the old password must not answer for this one
     const result = await update(code);
     go.disabled = false;
@@ -500,7 +501,7 @@ async function showSong(id, setId) {
   const more = place ? `<button type="button" id="more" aria-expanded="false" aria-label="Song controls">${DOWN}</button>` : "";
   if (!stored) {
     const title = titles().find((s) => s.id === id)?.title ?? "Song";
-    screen(`<header class="songhead${stage}"><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">Loading…</p>${turn}`);
+    screen(`<header class="songhead${stage}"><div class="bar">${back}<h1>${esc(title)}</h1>${themeButton}</div></header><p id="loading" role="status">${hopping("Loading…")}</p>${turn}`);
     if (id.startsWith("import-")) return void (document.getElementById("loading").textContent = prefs.get("member") ? "This picture or chart is not on this device. Open it on the device where you added it." : "This imported song is no longer on this phone.");
     const { status, song: got } = await getSong(id);
     if (!here()) return;
@@ -912,7 +913,7 @@ function showSetlist(id) {
     prefs.set("autoplay", autoplay ? "on" : "off");
     e.target.setAttribute("aria-pressed", autoplay);
   });
-  on("retry", "click", (e) => { e.target.textContent = "Updating…"; update(); });
+  on("retry", "click", (e) => { e.currentTarget.innerHTML = hopping("Updating…"); update(); });
   on("rows", "change", (e) => {
     const { song } = e.target.dataset;
     if (song && !setlists.setKey(id, song, e.target.value)) say("status", storageFull);
@@ -1091,7 +1092,7 @@ async function showEdit(id, setId) {
   let d = drafts.get(id);
   // An untouched or finished one is opened again, so its version is never old.
   if (!d || (!d.saving && (d.closed || !edited(d)))) {
-    screen(header("") + '<p id="said" role="status">Opening…</p>');
+    screen(header("") + `<p id="said" role="status">${hopping("Opening…")}</p>`);
     on("cancel", "click", leave);
     const opened = await openEdit({ post, code: prefs.get("code"), id });
     if (!here()) return;
