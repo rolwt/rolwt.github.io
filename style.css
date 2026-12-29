@@ -35,6 +35,15 @@ summary { display: flex; align-items: center; padding: 0 12px; cursor: pointer; 
 .secret input { min-width: 0; }
 #eye { display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #eye svg { pointer-events: none; }
+/* Shown while logging in: the notes hop and sway in place of the words. */
+.notes { display: flex; justify-content: center; gap: 20px; padding-top: 18px; font-size: 48px; line-height: 1.2; color: var(--chord); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.notes i { font-style: normal; }
+.notes i { animation: hop 0.8s cubic-bezier(0.22, 1, 0.36, 1) infinite alternate; }
+.notes i:nth-child(2) { animation-delay: 0.15s; }
+.notes i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes hop { from { transform: translateY(0) rotate(-10deg); } to { transform: translateY(-18px) rotate(10deg); } }
+@media (prefers-reduced-motion: reduce) { .notes i { animation: none; } }
 /* One slim bar, drawn 36px high inside 44px tap areas. */
 .switch { position: relative; display: flex; margin-top: 8px; }
 .switch::before { content: ""; position: absolute; inset: 3px 0; border: 1px solid var(--line); border-radius: 10px; pointer-events: none; }

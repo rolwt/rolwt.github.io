@@ -346,7 +346,8 @@ function showSetup() {
     const status = document.getElementById("status"), go = document.getElementById("go");
     if (!SCRIPT_URL) return void (status.textContent = "This app is not connected to the songs yet.");
     go.disabled = true;
-    status.textContent = "Logging in…";
+    // Notes stand in for the words, which stay for screen readers. The next message replaces both.
+    status.innerHTML = `<span class="notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♬</i></span><span class="unseen">Logging in…</span>`;
     await syncing; // an update still running with the old password must not answer for this one
     const result = await update(code);
     go.disabled = false;
