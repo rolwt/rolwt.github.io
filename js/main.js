@@ -1,10 +1,11 @@
 import { SCRIPT_URL, ALERT_KEY } from "../config.js";
-import { parseSong } from "./parse-song.js";
+import { parseSong, parseLines } from "./parse-song.js";
+import { changes, applyChanges, forDoc } from "./edit-song.js";
 import { renderSong, escapeHtml as esc, matches } from "./render-song.js";
 import { createNotes, createTeam, localDate, cutoff, greeting, seenLine } from "./notes.js";
 import { createSetlists, songStatus } from "./setlists.js";
 import { openSongsDb } from "./songs-db.js";
-import { syncSongs, syncSets, claim, fetchSong, fetchNotes, tidy, postToScript } from "./sync.js";
+import { syncSongs, syncSets, claim, fetchSong, fetchNotes, openEdit, saveEdit, tidy, postToScript } from "./sync.js";
 import { alertState } from "./alerts.js";
 import { createWakeLock } from "./wake-lock.js";
 import { tempo, tempoOf, lampLit, createMetronome, TIMES, SPLITS, STOPS, startLevels, readBar, barToSave } from "./metronome.js";
@@ -23,6 +24,8 @@ const notes = createNotes(localStorage);
 const team = createTeam(localStorage);
 let posted = 0; // an update that began before a post must not put the older notes back
 const unsaved = new Map();
+const drafts = new Map(); // song edits, until Save or Cancel
+const edited = (d) => d.to !== d.text;
 const setlists = createSetlists(localStorage, () => sendSets());
 const visited = new Map(); // songs opened but in no setlist, until the app closes
 const dbReady = openSongsDb();
@@ -313,7 +316,7 @@ async function newVersion() {
     if (worker.state === "installed") worker.postMessage("skip");
     if (worker.state !== "activated") return;
     await syncing;
-    if (!unsaved.size && !team.unsaved() && route()[0] !== "live-import") location.reload(); // never drop a note that could not be saved
+    if (!unsaved.size && !team.unsaved() && ![...drafts.values()].some(edited) && route()[0] !== "live-import") location.reload(); // never drop a note that could not be saved
   };
   worker.addEventListener("statechange", step);
   step();
@@ -539,7 +542,8 @@ async function showSong(id, setId) {
     ${below}
     <div id="panel" hidden><div class="options" role="group" aria-label="Text size">${SIZES.map((s) => choice("size", s)).join("")}</div>
       <div class="options" role="group" aria-label="Chords as">${choice("letters", "off", "Numbers")}${choice("letters", "on", "Letters")}</div>
-      <div class="options" role="group" aria-label="Key" id="keys">${KEYS.map((k) => choice("key", k)).join("")}</div></div>
+      <div class="options" role="group" aria-label="Key" id="keys">${KEYS.map((k) => choice("key", k)).join("")}</div>
+      ${prefs.get("admin") && !stored.imported ? `<a class="item plain" href="#/edit/${encodeURIComponent(id)}${setId ? "/" + encodeURIComponent(setId) : ""}">Edit song</a>` : ""}</div>
     <div class="small" id="wake" role="status"></div></header>
     <div id="song"></div>${turn}`);
   drawDots();
@@ -1055,6 +1059,96 @@ function showImport(setId) {
   paste();
 }
 
+const NOT_OPENED = {
+  "not-admin": "Only an admin can edit songs.",
+  gone: "This song's file is no longer in the song folder.",
+  behind: "This song was just changed in Drive. Try again in 5 minutes.",
+  unmapped: "This song's layout cannot be edited here. Change the file in Drive.",
+  offline: "Editing needs a connection.",
+  "bad-code": REFUSED,
+};
+const TOO_BIG = "Not saved. The song is empty or too long.";
+const NOT_SAVED = {
+  "bad-edit": TOO_BIG,
+  changed: "Not saved. The file in Drive was changed after you opened it. Copy your text, tap Cancel, then edit again.",
+  fixed: "Not saved. A line you changed is in a list or table, or holds a picture. Change that line in Drive.",
+  busy: "Not saved. The song folder is being checked. Try again in a few minutes.",
+  "not-kept": "Not saved. Drive could not keep the original version.",
+  server: "Not saved. The file was not changed. Try again shortly.",
+  gone: "Not saved. This song's file is no longer in the song folder.",
+  "not-admin": "Not saved. Only an admin can edit songs.",
+  "bad-code": REFUSED,
+};
+
+async function showEdit(id, setId) {
+  if (!prefs.get("code")) return showSetup();
+  const title = titles().find((s) => s.id === id)?.title ?? "Song";
+  const back = "#/song/" + encodeURIComponent(id) + (setId ? "/" + encodeURIComponent(setId) : "");
+  const here = () => route()[0] === "edit" && route()[1] === id;
+  const header = (buttons, below = "") => `<header><div class="bar"><h1>${esc(title)}</h1><button type="button" id="cancel">Cancel</button>${buttons}${themeButton}</div>${below}</header>`;
+  const leave = () => { drafts.delete(id); location.hash = back; };
+  let d = drafts.get(id);
+  // An untouched or finished one is opened again, so its version is never old.
+  if (!d || (!d.saving && (d.closed || !edited(d)))) {
+    screen(header("") + '<p id="said" role="status">Opening…</p>');
+    on("cancel", "click", leave);
+    const opened = await openEdit({ post, code: prefs.get("code"), id });
+    if (!here()) return;
+    if (opened.status !== "ok") return say("said", NOT_OPENED[opened.status] ?? "Could not open this song. Try again shortly.");
+    drafts.set(id, (d = { ...opened, to: opened.text, mode: "text", said: "" }));
+  }
+  const off = () => (d.saving || d.closed ? " disabled" : "");
+  const draw = () => {
+    screen(header(`<button type="button" id="save"${off()}>Save</button>`,
+      `<div class="switch" role="group" aria-label="Edit as"><button type="button" data-mode="text" aria-pressed="${d.mode === "text"}">Text</button><button type="button" data-mode="preview" aria-pressed="${d.mode === "preview"}">Preview</button></div>
+      <div class="small" id="said" role="status">${esc(d.said)}</div>`) + (d.mode === "text"
+      ? `<textarea id="typed" class="chart" aria-label="Song text" spellcheck="false" autocapitalize="off" autocorrect="off"${d.saving || d.closed ? " readonly" : ""}></textarea>`
+      : '<p class="small" id="keyline"></p><div id="song" class="view-both"></div>'));
+    if (d.closed) document.getElementById("cancel").textContent = "Close";
+    if (d.mode === "text") {
+      const box = document.getElementById("typed");
+      const font = d.lines.flatMap((l) => l.runs).find((r) => r.text.trim())?.font;
+      box.value = d.to;
+      if (font) box.style.fontFamily = `"${font}", sans-serif`;
+      box.addEventListener("input", () => { d.to = box.value.replace(/\u00a0/g, " "); });
+    } else {
+      const song = parseLines(title, applyChanges(d.lines, changes(d.text, d.to)));
+      document.getElementById("keyline").textContent = song.keyLine;
+      document.getElementById("song").innerHTML = renderSong(song, "both");
+      fitHeader(true);
+    }
+    for (const b of main.querySelectorAll("[data-mode]")) b.addEventListener("click", () => { d.mode = b.dataset.mode; draw(); });
+    on("cancel", "click", () => { if (d.closed || !edited(d) || confirm("Leave without saving? Your changes are lost.")) leave(); });
+    on("save", "click", save);
+  };
+  const save = async () => {
+    const tell = (text) => { d.said = text; say("said", text); };
+    const sent = forDoc(d, d.to);
+    if (!sent.ops.length) return tell("Nothing was changed.");
+    if (!d.to.trim() || sent.to.length > 20000 || d.to.split("\n").some((l) => l.length > 1000)) return tell(TOO_BIG);
+    if (!confirm("Replace the file in your Drive folder?")) return;
+    d.saving = true;
+    d.said = "Saving… This can take half a minute.";
+    draw();
+    const result = await saveEdit({ post, code: prefs.get("code"), id, version: d.version, ...sent });
+    d.saving = false;
+    if (result.status === "ok") {
+      drafts.delete(id);
+      await syncing; // an older update must not put the old song back
+      visited.set(id, result.song);
+      const db = await dbReady;
+      try { if (await db.get(id)) { await db.put(result.song); visited.delete(id); } } catch (e) { console.warn(e); }
+      if (here()) location.hash = back;
+      return;
+    }
+    d.closed = result.status === "later";
+    d.said = d.closed ? "Saved in Drive. The app shows it in about 5 minutes." : NOT_SAVED[result.status] ?? "No answer. Your text is still here. Tap Save again to check.";
+    // Screens that were left and come back are drawn from the draft, which by then may be a newer one.
+    if (here() && drafts.get(id) === d) draw();
+  };
+  draw();
+}
+
 function route() {
   const [, name = "songs", arg = "", more = ""] = location.hash.split("/");
   return [name, decodeURIComponent(arg), decodeURIComponent(more)];
@@ -1069,7 +1163,7 @@ function show() {
   if (name !== "live" || arg !== editing) editing = null;
   if (name !== "song") { wake.disable(); metronome.drop(); }
   for (const a of document.querySelectorAll("nav a")) {
-    const tab = name.startsWith("note") ? "#/notes" : name.startsWith("live") || (name === "song" && more) ? "#/live" : "#/songs";
+    const tab = name.startsWith("note") ? "#/notes" : name.startsWith("live") || ((name === "song" || name === "edit") && more) ? "#/live" : "#/songs";
     const current = a.hash === tab;
     if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
@@ -1079,6 +1173,7 @@ function show() {
     const done = showSong(arg, more), mine = loads;
     done.finally(() => { if (mine === loads) metronome.drop(); });
   }
+  else if (name === "edit") showEdit(arg, more);
   else if (name.startsWith("live") && !prefs.get("code")) showSetup();
   else if (name === "live") arg ? showSetlist(arg) : showLive();
   else if (name === "live-add") showAdd(arg);

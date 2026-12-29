@@ -1,4 +1,6 @@
 import { parseSong } from "./parse-song.js";
+import { htmlToLines, lineText } from "./html-lines.js";
+import { tabGaps } from "./edit-song.js";
 
 export async function postToScript(url, body) {
   // No custom headers: a string body is sent as text/plain, which Apps Script can answer.
@@ -59,6 +61,31 @@ export async function fetchSong({ post, code, id }) {
     if (!reply.songs.some((s) => s.id === id)) return { status: "gone" };
     const song = reply.changed.find((s) => s.id === id);
     return song && usable(song) ? { status: "ok", song: record(song) } : { status: "error" };
+  } catch (e) {
+    return { status: thrown(e) };
+  }
+}
+
+// The admin's edit box shows the app's lines. The song opens only if the script's text differs from them by tabs alone.
+export async function openEdit({ post, code, id }) {
+  try {
+    const reply = await post({ code, have: {}, want: [], edit: { id } });
+    if (!reply?.edit) return { status: reply?.error ?? "error" };
+    const { version, html, text: doc } = reply.edit;
+    const lines = htmlToLines(html), text = lines.map(lineText).join("\n");
+    const gaps = tabGaps(doc, text);
+    return gaps ? { status: "ok", version, doc, text, gaps, lines } : { status: "unmapped" };
+  } catch (e) {
+    return { status: thrown(e) };
+  }
+}
+
+export async function saveEdit({ post, code, id, version, to, ops }) {
+  try {
+    const reply = await post({ code, have: {}, want: [], edit: { id, version, to, ops } });
+    if (!reply?.edit) return { status: reply?.error ?? "error" };
+    const { song } = reply.edit;
+    return song && usable(song) ? { status: "ok", song: record(song) } : { status: "later" };
   } catch (e) {
     return { status: thrown(e) };
   }
