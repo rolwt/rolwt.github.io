@@ -108,14 +108,18 @@ input.field { width: 100%; padding: 0 12px; border: 1px solid var(--line); backg
 .bar button.main:not([aria-pressed]) { background: var(--text); padding: 0 16px; }
 button.main, a.main { justify-content: center; text-align: center; background: var(--text); color: var(--bg); font-weight: 700; }
 ol.list { padding: 0; }
-.item .key { float: right; margin-left: 8px; font-weight: 700; }
+.keyed { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-bottom: 8px; }
+.keyed .item { flex: 1; width: auto; min-width: 0; margin: 0; }
+.keyed > button { font-weight: 700; }
+.keypick { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; flex-basis: 100%; max-width: 640px; margin-bottom: 8px; }
+.keypick button { min-width: 0; padding: 0; }
 button.danger { display: block; width: 100%; margin-top: 24px; background: transparent; border-color: var(--danger); color: var(--danger); }
 .edit { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .edit .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .edit .name > * { display: block; }
 .edit .name { flex-basis: 100%; }
 .edit { flex-wrap: wrap; }
-.edit select { flex: 1; width: auto; }
+
 button:disabled { opacity: 0.4; }
 .turn { position: fixed; left: 0; right: 0; bottom: calc(49px + env(safe-area-inset-bottom)); display: flex; gap: 8px; padding: 4px 16px; background: var(--bg); z-index: 3; }
 .turn > * { flex: 1; }

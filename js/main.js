@@ -837,6 +837,10 @@ function showLive() {
   });
 }
 
+// The singer's key for one setlist song.
+const keyButtons = (current) => `<div class="keypick" role="group" aria-label="Singer's key">${KEYS.map((k) => `<button type="button" data-pick="${k}" aria-pressed="${k === current}">${k}</button>`).join("")}</div>`;
+let keying = ""; // the setlist row whose key buttons are open
+
 async function drawSetlist() {
   const id = route()[1];
   if (!document.getElementById("rows")) return;
@@ -867,8 +871,8 @@ async function drawSetlist() {
     const text = `<strong>${i + 1}. ${esc(title)}</strong><span class="small">${esc(note)}</span>`;
     const data = `data-song="${esc(s.id)}"`;
     return edit
-      ? `<li class="edit"><span class="name">${text}</span><select data-song="${esc(s.id)}" aria-label="Key for ${esc(title)}"><option value="">No key</option>${KEYS.map((k) => `<option value="${k}"${k === s.key ? " selected" : ""}>Key ${k}</option>`).join("")}</select><button type="button" data-move="-1" ${data} aria-label="Move ${esc(title)} up"${i ? "" : " disabled"}>↑</button><button type="button" data-move="1" ${data} aria-label="Move ${esc(title)} down"${i < set.songs.length - 1 ? "" : " disabled"}>↓</button><button type="button" data-drop ${data} aria-label="Remove ${esc(title)}">Remove</button></li>`
-      : `<li><a class="item two" href="#/song/${encodeURIComponent(s.id)}/${encodeURIComponent(id)}">${s.key ? `<span class="key">Key ${esc(s.key)}</span>` : ""}${text}</a></li>`;
+      ? `<li class="edit"><span class="name">${text}</span><button type="button" data-move="-1" ${data} aria-label="Move ${esc(title)} up"${i ? "" : " disabled"}>↑</button><button type="button" data-move="1" ${data} aria-label="Move ${esc(title)} down"${i < set.songs.length - 1 ? "" : " disabled"}>↓</button><button type="button" data-drop ${data} aria-label="Remove ${esc(title)}">Remove</button></li>`
+      : `<li class="keyed"><a class="item two" href="#/song/${encodeURIComponent(s.id)}/${encodeURIComponent(id)}">${text}</a><button type="button" data-key-of="${esc(s.id)}" aria-expanded="${keying === s.id}" aria-label="${s.key ? `Key ${esc(s.key)}, change` : "Set key"} for ${esc(title)}">${s.key ? `Key ${esc(s.key)}` : "Set key"}</button>${keying === s.id ? keyButtons(s.key) : ""}</li>`;
   }).join("") || '<li class="small">No songs yet. Tap + Add song.</li>';
 }
 
@@ -895,6 +899,7 @@ function showSetlist(id) {
     document.getElementById("name").defaultValue = set.name;
     document.getElementById("date").defaultValue = set.date;
   }
+  keying = "";
   drawSetlist();
   // Saves what is in the boxes. False if the phone could not, so Done keeps them on screen.
   const keep = () => {
@@ -921,11 +926,16 @@ function showSetlist(id) {
     e.target.setAttribute("aria-pressed", autoplay);
   });
   on("retry", "click", (e) => { e.currentTarget.innerHTML = hopping("Updating…"); update(); });
-  on("rows", "change", (e) => {
-    const { song } = e.target.dataset;
-    if (song && !setlists.setKey(id, song, e.target.value)) say("status", storageFull);
-  });
   on("rows", "click", async (e) => {
+    const of = e.target.closest("[data-key-of]")?.dataset.keyOf, pick = e.target.closest("[data-pick]")?.dataset.pick;
+    if (of || pick) {
+      const songId = of || keying;
+      if (pick && !setlists.setKey(id, songId, pick)) return say("status", storageFull);
+      keying = of && keying !== of ? of : "";
+      await drawSetlist();
+      [...document.querySelectorAll("#rows [data-key-of]")].find((x) => x.dataset.keyOf === songId)?.focus();
+      return;
+    }
     const b = e.target.closest("button");
     if (!b) return;
     const songId = b.dataset.song, step = b.dataset.move;
@@ -963,7 +973,8 @@ async function showAdd(setId) {
   const imports = (await db.all()).filter((s) => s.imported);
   if (route()[0] !== "live-add") return;
   const songs = [...titles(), ...imports.map((s) => ({ id: s.id, title: s.title, imported: true }))].sort((a, b) => a.title.localeCompare(b.title));
-  const marks = new Map(set.songs.map((s) => [s.id, "Added"]));
+  const marks = new Map(set.songs.map((s) => [s.id, s.key ? "Added in " + s.key : "Added"]));
+  let open = ""; // the song whose key buttons are showing
   screen(`<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a><h1>Add song</h1>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs"></header>
     <a class="item plain" href="#/live-import/${encodeURIComponent(setId)}">Import a new song</a>
@@ -973,23 +984,29 @@ async function showAdd(setId) {
     const box = document.getElementById("list");
     if (!box) return; // left this screen while a song was saving
     box.innerHTML = songs.filter((s) => matches(s.title, search.value)).map((s) =>
-      `<li><button type="button" class="item" data-song="${esc(s.id)}">${esc(s.title)}<span class="small mark">${marks.get(s.id) === "Added" ? `${CHECK} ` : ""}${esc(marks.get(s.id) ?? (s.imported ? "Imported" : ""))}</span></button></li>`).join("")
+      `<li><button type="button" class="item" data-song="${esc(s.id)}"${marks.has(s.id) ? "" : ` aria-expanded="${open === s.id}"`}>${esc(s.title)}<span class="small mark">${/^Added(?! ·)/.test(marks.get(s.id)) ? `${CHECK} ` : ""}${esc(marks.get(s.id) ?? (s.imported ? "Imported" : ""))}</span></button>${open === s.id ? keyButtons() : ""}</li>`).join("")
       || `<li>${songs.length ? "No songs match." : "No songs yet."}</li>`;
   };
   const mark = (id, text) => { marks.set(id, text); list(); };
   list();
   search.addEventListener("input", list);
   on("list", "click", async (e) => {
-    const id = e.target.closest("button")?.dataset.song;
+    const key = e.target.closest("[data-pick]")?.dataset.pick;
+    const id = key ? open : e.target.closest("[data-song]")?.dataset.song;
     const song = songs.find((s) => s.id === id);
-    if (!song) return;
-    const added = setlists.add(setId, { id, title: song.title, ...(song.imported && { imported: true }) });
-    if (added === "there") return;
-    if (added === "failed") return say("said", setlists.get(setId) ? storageFull : "This setlist was deleted on another device.");
+    if (!song || marks.has(id)) return;
+    const refocus = () => [...document.querySelectorAll("#list [data-song]")].find((x) => x.dataset.song === id)?.focus();
+    // The first tap shows the keys; the song is added only with one.
+    if (!key) { open = open === id ? "" : id; list(); return refocus(); }
+    open = "";
+    const added = setlists.add(setId, { id, title: song.title, key, ...(song.imported && { imported: true }) });
+    if (added === "there") return mark(id, "Added");
+    if (added === "failed") { list(); return say("said", setlists.get(setId) ? storageFull : "This setlist was deleted on another device."); }
     mark(id, "Adding…");
+    refocus();
     let ready = !!await db.get(id);
     if (!ready && !song.imported && isCurrent(set)) { await getSong(id); ready = !!await db.get(id); }
-    mark(id, ready || !isCurrent(set) ? "Added" : "Added · not saved yet");
+    mark(id, ready || !isCurrent(set) ? "Added in " + key : "Added · not saved yet");
   });
 }
 
@@ -1007,19 +1024,20 @@ function showImport(setId) {
   const typed = { pasted: "", title: "", key: "" };
   let mode = "paste", shots = [];
   const box = 'class="chart" spellcheck="false" autocapitalize="off" autocorrect="off"';
-  const save = async (extra) => {
-    const button = document.getElementById("addimport");
-    button.disabled = true;
+  const save = async (extra, key) => {
+    const buttons = [...main.querySelectorAll("[data-pick], #addimport")];
+    const busy = (on) => { for (const b of buttons) b.disabled = on; };
+    busy(true);
     const song = { id: "import-" + crypto.randomUUID(), title: typed.title.trim(), version: "", imported: true, ...extra };
     let ok = false;
     try {
       const db = await dbReady;
       await db.put(song);
-      ok = setlists.add(setId, { id: song.id, title: song.title, imported: true }) === "added";
+      ok = setlists.add(setId, { id: song.id, title: song.title, imported: true, ...(key && { key }) }) === "added";
       if (!ok) await db.remove(song.id);
     } catch (err) { console.warn(err); }
     if (ok) return void (location.hash = "#/live/" + setId);
-    button.disabled = false;
+    busy(false);
     say("said", setlists.get(setId) ? "Not saved. This phone's storage may be full." : "This setlist was deleted on another device. Copy your text before leaving.");
   };
   const paste = () => {
@@ -1061,11 +1079,14 @@ function showImport(setId) {
     screen(`${header("Step 2 of 2")}<form id="two" class="stack">${warning ? `<p class="warn">${esc(warning)}</p>` : ""}
       <label for="preview">${esc(typed.title.trim())}</label><p class="small">Check it and fix anything. Keep chords above their words.</p>
       <textarea id="preview" ${box}></textarea>
-      <button class="main" id="addimport">Add to setlist</button><button type="button" id="backstep">Back</button><p id="said" role="status"></p></form>`);
+      <p>Tap the singer's key to add it.</p>${keyButtons()}<button type="button" id="backstep">Back</button><p id="said" role="status"></p></form>`);
     const preview = document.getElementById("preview");
     preview.value = text;
     on("backstep", "click", () => { if (preview.value === text || confirm("Go back? Your changes to the preview are lost.")) paste(); });
-    on("two", "submit", (e) => { e.preventDefault(); save({ html: previewToHtml(preview.value) }); });
+    on("two", "click", (e) => {
+      const key = e.target.closest("[data-pick]")?.dataset.pick;
+      if (key) save({ html: previewToHtml(preview.value) }, key);
+    });
   };
   paste();
 }
