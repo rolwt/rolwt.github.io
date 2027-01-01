@@ -193,6 +193,7 @@ const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const theme = () => prefs.get("theme") || (systemDark.matches ? "dark" : "light");
 function applyLook() {
   document.documentElement.dataset.theme = theme();
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
   document.documentElement.style.setProperty("--size", prefs.get("size", "20") + "px");
   for (const b of document.querySelectorAll("[data-theme-button]")) {
     b.innerHTML = theme() === "dark" ? SUN : MOON;
@@ -221,6 +222,7 @@ const installed = () => matchMedia("(display-mode: standalone)").matches || navi
 const installHelp = "<p><strong>iPhone:</strong> in Safari tap Share, then Add to Home Screen. Open ROL Worship Team from the new icon.</p><p><strong>Android:</strong> in Chrome tap the menu, then Install app or Add to Home screen.</p>";
 const state = () => { try { return JSON.parse(prefs.get("lastSync", "{}")); } catch { return {}; } };
 
+const recent = () => { try { return JSON.parse(prefs.get("recent", "[]")); } catch { return []; } };
 const titles = () => { try { return JSON.parse(prefs.get("titles", "[]")); } catch { return []; } };
 const wanted = () => setlists.wanted(cutoff());
 const post = (body) => postToScript(SCRIPT_URL, body);
@@ -333,7 +335,7 @@ function showSetup() {
     <form id="form" class="stack"><label for="code">Your password</label>
     <div class="secret"><input id="code" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
     <button type="button" id="eye" aria-label="Hold to show password"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
-    <button id="go">Log in</button></form><p id="status" role="status"></p>`);
+    <button id="go" class="main">Log in</button></form><p id="status" role="status"></p>`);
   // The password shows only while the eye is held, by finger, mouse, Space or Enter.
   const show = (yes) => { document.getElementById("code").type = yes ? "text" : "password"; };
   const holds = (e) => e.key === " " || e.key === "Enter";
@@ -380,14 +382,19 @@ async function showSongs() {
   const typing = document.activeElement?.id === "search";
   screen(`<header><div class="bar"><h1>Songs</h1>${updateButton()}${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" value="${esc(query)}"></header>
-    ${prefs.get("member") ? `<h2 class="greet">${esc(greeting(prefs.get("member")))}</h2>` : ""}
+    ${prefs.get("member") ? `<p class="greet">${esc(greeting(prefs.get("member")))}</p>` : ""}
     <div id="pins"></div>
     ${problems.map((p) => `<p class="warn">${p}</p>`).join("")}
+    <div id="recent"></div>
     <ul class="list" id="list"></ul>
     <p class="small" id="status" role="status">${last.at ? "Updated " + niceTime(last.at) : ""}</p>`);
+  const row = (s) => `<li><a class="item" href="#/song/${encodeURIComponent(s.id)}">${esc(s.title)}${saved.has(s.id) ? `<span class="small mark">${CHECK} Saved</span>` : ""}</a></li>`;
   const list = () => {
     const found = songs.filter((s) => matches(s.title, query));
-    document.getElementById("list").innerHTML = found.map((s) => `<li><a class="item" href="#/song/${encodeURIComponent(s.id)}">${esc(s.title)}${saved.has(s.id) ? `<span class="small mark">${CHECK} Saved</span>` : ""}</a></li>`).join("")
+    // Searching shows only the matches.
+    const opened = query ? [] : recent().map((id) => songs.find((s) => s.id === id)).filter(Boolean);
+    document.getElementById("recent").innerHTML = opened.length ? `<h2>Recent</h2><ul class="list">${opened.map(row).join("")}</ul><h2>All songs</h2>` : "";
+    document.getElementById("list").innerHTML = found.map(row).join("")
       || `<li>${songs.length ? "No songs match." : "No songs yet. Tap Update."}</li>`;
   };
   list();
@@ -454,7 +461,13 @@ function drawSong() {
   body.className = "view-" + view;
   body.innerHTML = renderSong(song, view, letters && key ? (c) => toLetters(c, key) : undefined);
   for (const b of main.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === view);
-  for (const b of main.querySelectorAll("[data-size]")) b.setAttribute("aria-pressed", b.dataset.size === prefs.get("size", "20"));
+  const size = prefs.get("size", "20"), at = SIZES.indexOf(Number(size));
+  for (const b of main.querySelectorAll("[data-step]")) {
+    const next = SIZES[at + Number(b.dataset.step)];
+    b.disabled = !next;
+    b.dataset.size = next ?? size;
+  }
+  document.getElementById("sizenow").textContent = "Text size " + size;
   for (const b of main.querySelectorAll("[data-letters]")) b.setAttribute("aria-pressed", (b.dataset.letters === "on") === letters);
   for (const b of main.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", b.dataset.key === key);
   document.getElementById("keys").hidden = !letters;
@@ -517,6 +530,7 @@ async function showSong(id, setId) {
     stored = got;
   }
   const gig = setId ? setlists.get(setId)?.songs.find((s) => s.id === id)?.key : undefined;
+  prefs.set("recent", JSON.stringify([id, ...recent().filter((r) => r !== id)].slice(0, 5)));
   const open = (song) => (openSong = { id, song, setId, gig, bar: readBar(prefs.get("bars:" + id), song.time), bpm: tempoOf(song.bpm, prefs.get("bpm:" + id)) });
   const autoStart = () => { if (autoplay && place && document.visibilityState === "visible") startBeat(); };
   if (stored.images) {
@@ -542,10 +556,10 @@ async function showSong(id, setId) {
     <div class="small">${esc(line)}${sub}</div>
     <div class="views"><div class="switch" role="group" aria-label="Show">${choice("view", "both", "Both")}${choice("view", "chords", "Chords")}${choice("view", "lyrics", "Lyrics")}</div>${button}</div>
     ${below}
-    <div id="panel" hidden><div class="options" role="group" aria-label="Text size">${SIZES.map((s) => choice("size", s)).join("")}</div>
+    <div id="panel" hidden><div class="options sizes" role="group" aria-label="Text size"><button type="button" data-step="-1" aria-label="Smaller text">A−</button><span id="sizenow" role="status"></span><button type="button" data-step="1" aria-label="Larger text">A+</button></div>
       <div class="options" role="group" aria-label="Chords as">${choice("letters", "off", "Numbers")}${choice("letters", "on", "Letters")}</div>
       <div class="options" role="group" aria-label="Key" id="keys">${KEYS.map((k) => choice("key", k)).join("")}</div>
-      ${prefs.get("admin") && !stored.imported ? `<a class="item plain" href="#/edit/${encodeURIComponent(id)}${setId ? "/" + encodeURIComponent(setId) : ""}">Edit song</a>` : ""}</div>
+      ${prefs.get("admin") && !stored.imported ? `<a class="quiet" href="#/edit/${encodeURIComponent(id)}${setId ? "/" + encodeURIComponent(setId) : ""}">Edit song</a>` : ""}</div>
     <div class="small" id="wake" role="status"></div></header>
     <div id="song"></div>${turn}`);
   drawDots();
@@ -963,7 +977,9 @@ async function showAdd(setId) {
     <ul class="list" id="list"></ul><p id="said" role="status"></p>`);
   const search = document.getElementById("search");
   const list = () => {
-    document.getElementById("list").innerHTML = songs.filter((s) => matches(s.title, search.value)).map((s) =>
+    const box = document.getElementById("list");
+    if (!box) return; // left this screen while a song was saving
+    box.innerHTML = songs.filter((s) => matches(s.title, search.value)).map((s) =>
       `<li><button type="button" class="item" data-song="${esc(s.id)}">${esc(s.title)}<span class="small mark">${marks.get(s.id) === "Added" ? `${CHECK} ` : ""}${esc(marks.get(s.id) ?? (s.imported ? "Imported" : ""))}</span></button></li>`).join("")
       || `<li>${songs.length ? "No songs match." : "No songs yet."}</li>`;
   };
@@ -1101,7 +1117,7 @@ async function showEdit(id, setId) {
   }
   const off = () => (d.saving || d.closed ? " disabled" : "");
   const draw = () => {
-    screen(header(`<button type="button" id="save"${off()}>Save</button>`,
+    screen(header(`<button type="button" id="save" class="main"${off()}>Save</button>`,
       `<div class="switch" role="group" aria-label="Edit as"><button type="button" data-mode="text" aria-pressed="${d.mode === "text"}">Text</button><button type="button" data-mode="preview" aria-pressed="${d.mode === "preview"}">Preview</button></div>
       <div class="small" id="said" role="status">${esc(d.said)}</div>`) + (d.mode === "text"
       ? `<textarea id="typed" class="chart" aria-label="Song text" spellcheck="false" autocapitalize="off" autocorrect="off"${d.saving || d.closed ? " readonly" : ""}></textarea>`

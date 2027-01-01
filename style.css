@@ -28,6 +28,9 @@ input[type="date"] { display: block; min-width: 0; line-height: 42px; -webkit-ap
 ::-webkit-date-and-time-value { margin: 0; }
 textarea { width: 100%; min-height: 55vh; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 18px; }
 summary { display: flex; align-items: center; padding: 0 12px; cursor: pointer; }
+/* display: flex drops the browser's arrow, so the line draws its own. */
+summary::after { content: ""; width: 7px; height: 7px; margin: -4px 0 0 10px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+details[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
 .stack > * { margin: 8px 0; }
 .pair { display: flex; gap: 8px; }
 .pair button { flex: 1; }
@@ -98,6 +101,11 @@ input.field { width: 100%; padding: 0 12px; border: 1px solid var(--line); backg
 .item.two > *, .team > * { display: block; }
 .title { overflow-wrap: anywhere; }
 .mark { margin-left: auto; padding-left: 8px; white-space: nowrap; }
+.sizes { align-items: center; }
+.sizes button { min-width: 64px; }
+.sizes span { flex: 1; text-align: center; }
+.quiet { display: flex; align-items: center; width: max-content; min-height: 44px; margin-top: 8px; color: var(--chord); }
+.bar button.main:not([aria-pressed]) { background: var(--text); padding: 0 16px; }
 button.main, a.main { justify-content: center; text-align: center; background: var(--text); color: var(--bg); font-weight: 700; }
 ol.list { padding: 0; }
 .item .key { float: right; margin-left: 8px; font-weight: 700; }
@@ -116,6 +124,12 @@ main:has(.turn) { padding-bottom: 64px; }
 textarea.chart { min-height: 45vh; font: 16px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
 select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
 a.plain { justify-content: center; }
+.list button.item { border-color: transparent; }
+@media (min-width: 900px) {
+  nav { justify-content: center; }
+  nav a { max-width: 240px; }
+  .songhead .views, #panel, #bars > * { max-width: 640px; }
+}
 .shot { display: block; width: 100%; height: auto; margin: 8px 0; border-radius: 8px; }
 input[type="file"] { padding: 10px; }
 .songhead { padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: 4px; }
