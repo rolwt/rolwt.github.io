@@ -867,7 +867,7 @@ async function drawSetlist() {
   document.getElementById("retry").textContent = "Try again";
   rows.innerHTML = set.songs.map((s, i) => {
     const title = names.get(s.id) ?? s.title;
-    const note = [s.imported ? "Imported" : "", songStatus(s, { ...have, current: isCurrent(set) })].filter(Boolean).join(" · ");
+    const note = [edit && s.key ? "Key " + s.key : "", s.imported ? "Imported" : "", songStatus(s, { ...have, current: isCurrent(set) })].filter(Boolean).join(" · ");
     const text = `<strong>${i + 1}. ${esc(title)}</strong><span class="small">${esc(note)}</span>`;
     const data = `data-song="${esc(s.id)}"`;
     return edit
@@ -977,6 +977,7 @@ async function showAdd(setId) {
   let open = ""; // the song whose key buttons are showing
   screen(`<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a><h1>Add song</h1>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs"><p id="said" role="status"></p></header>
+    <p class="small">Tap a song, then the singer's key.</p>
     <a class="item plain" href="#/live-import/${encodeURIComponent(setId)}">Import a new song</a>
     <ul class="list" id="list"></ul>`);
   const search = document.getElementById("search");
@@ -1044,8 +1045,8 @@ function showImport(setId) {
         <p class="small">Copy the chords and words from a website. Chords must be on the line above the words.</p>
         <textarea id="pasted" ${box}></textarea>
       <label for="title">Title</label><input id="title" class="field" maxlength="80">
-      <label for="key">Key</label><select id="key" required><option value="">Choose a key</option>${KEYS.map((k) => `<option>${k}</option>`).join("")}</select>
-      <p class="small">The key the chords are written in. For a minor song choose its relative major (Em: choose G).</p>
+      <label for="key">Key of the pasted chords</label><select id="key" required><option value="">Choose a key</option>${KEYS.map((k) => `<option>${k}</option>`).join("")}</select>
+      <p class="small">For a minor song choose its relative major (Em: choose G).</p>
       <button class="main">Preview</button><p id="said" role="status"></p></form>`);
     const keep = () => { for (const id in typed) typed[id] = document.getElementById(id)?.value ?? typed[id]; };
     for (const id in typed) { const field = document.getElementById(id); if (field) field.value = typed[id]; }
