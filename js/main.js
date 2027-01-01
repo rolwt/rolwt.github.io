@@ -1022,10 +1022,9 @@ function showImport(setId) {
   const header = (step) => `<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a><h1>Import song</h1>${themeButton}</div>
     <div class="small">${step}</div></header>`;
   const typed = { pasted: "", title: "", key: "" };
-  let mode = "paste", shots = [];
   const box = 'class="chart" spellcheck="false" autocapitalize="off" autocorrect="off"';
   const save = async (extra, key) => {
-    const buttons = [...main.querySelectorAll("[data-pick], #addimport")];
+    const buttons = [...main.querySelectorAll("[data-pick]")];
     const busy = (on) => { for (const b of buttons) b.disabled = on; };
     busy(true);
     const song = { id: "import-" + crypto.randomUUID(), title: typed.title.trim(), version: "", imported: true, ...extra };
@@ -1041,35 +1040,21 @@ function showImport(setId) {
     say("said", setlists.get(setId) ? "Not saved. This phone's storage may be full." : "This setlist was deleted on another device. Copy your text before leaving.");
   };
   const paste = () => {
-    const shot = mode === "shot";
-    const source = shot
-      ? `<label for="files">Screenshot of the chords</label><p class="small">Pick more than one if the song is long. They show in the order picked.</p>
-        <input type="file" id="files" accept="image/*" multiple><div id="shown">${pictureHtml(shots)}</div>`
-      : `<label for="pasted">Paste the song</label>
+    screen(`${header("Step 1 of 2")}<form id="one" class="stack"><label for="pasted">Paste the song</label>
         <p class="small">Copy the chords and words from a website. Chords must be on the line above the words.</p>
-        <textarea id="pasted" ${box}></textarea>`;
-    screen(`${header(shot ? "" : "Step 1 of 2")}<div class="switch" role="group" aria-label="Import from">
-        <button type="button" data-mode="paste" aria-pressed="${!shot}">Paste text</button><button type="button" data-mode="shot" aria-pressed="${shot}">Upload screenshot</button></div>
-      <form id="one" class="stack">${source}
+        <textarea id="pasted" ${box}></textarea>
       <label for="title">Title</label><input id="title" class="field" maxlength="80">
       <label for="key">Key</label><select id="key" required><option value="">Choose a key</option>${KEYS.map((k) => `<option>${k}</option>`).join("")}</select>
       <p class="small">The key the chords are written in. For a minor song choose its relative major (Em: choose G).</p>
-      <button class="main"${shot ? ' id="addimport"' : ""}>${shot ? "Add to setlist" : "Preview"}</button><p id="said" role="status"></p></form>`);
+      <button class="main">Preview</button><p id="said" role="status"></p></form>`);
     const keep = () => { for (const id in typed) typed[id] = document.getElementById(id)?.value ?? typed[id]; };
     for (const id in typed) { const field = document.getElementById(id); if (field) field.value = typed[id]; }
-    for (const b of main.querySelectorAll("[data-mode]")) b.addEventListener("click", () => { keep(); mode = b.dataset.mode; paste(); });
-    on("files", "change", (e) => {
-      shots = [...e.target.files].filter((f) => f.type.startsWith("image/"));
-      document.getElementById("shown").innerHTML = pictureHtml(shots);
-    });
     on("one", "submit", (e) => {
       e.preventDefault();
       keep();
-      if (shot && !shots.length) return say("said", "Choose a screenshot first.");
-      if (!shot && !typed.pasted.trim()) return say("said", "Paste the song first.");
+      if (!typed.pasted.trim()) return say("said", "Paste the song first.");
       if (!typed.title.trim()) return say("said", "Give the song a title.");
-      // shortcut: screenshots are stored as picked; shrink them if phones run out of space.
-      if (shot) save({ html: "", key: typed.key, images: shots }); else check();
+      check();
     });
   };
   const check = () => {
