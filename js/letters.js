@@ -62,7 +62,7 @@ export function toNumbers(text, key) {
 
 // A setlist shows the singer's key, or none: never the one the chart was written in.
 export function setlistKeyLine(keyLine, key) {
-  const written = /(key\s*:\s*)[A-G][b#♭♯]?m?/i;
-  if (!key) return keyLine.replace(written, "").replace(/\s+/g, " ").trim();
-  return written.test(keyLine) ? keyLine.replace(written, `$1${key}`) : [`Key: ${key}`, keyLine].filter(Boolean).join(" ");
+  // Only the time signature is carried over; anything else on the line may name the old key.
+  const time = /(?:^|[^\d/])(\d{1,2}\/\d{1,2})(?![\d/])/.exec(keyLine)?.[1];
+  return [key && `Key: ${key}`, time].filter(Boolean).join(" ");
 }

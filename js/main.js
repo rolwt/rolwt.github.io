@@ -538,7 +538,7 @@ async function showSong(id, setId) {
     open({ bpm: null, time: null });
     const { button, below } = beatParts();
     screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead${stage}"><div class="bar">${back}<h1>${esc(stored.title)}</h1>${themeButton}${more}</div>
-      <div class="small">${esc([place, gig && gig !== stored.key ? `Key: ${gig} (chart in ${stored.key})` : "Key: " + stored.key].filter(Boolean).join(" · "))}</div><div class="views">${button}</div>${below}<div class="small" id="wake" role="status"></div></header>
+      <div class="small">${esc([place, gig && gig !== stored.key ? `Key: ${gig} (chart in ${stored.key})` : setId && !gig ? `Chart in ${stored.key}` : "Key: " + stored.key].filter(Boolean).join(" · "))}</div><div class="views">${button}</div>${below}<div class="small" id="wake" role="status"></div></header>
       ${pictureHtml(stored.images)}${turn}`);
     drawDots();
     wake.enable();
@@ -976,9 +976,9 @@ async function showAdd(setId) {
   const marks = new Map(set.songs.map((s) => [s.id, s.key ? "Added in " + s.key : "Added"]));
   let open = ""; // the song whose key buttons are showing
   screen(`<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a><h1>Add song</h1>${themeButton}</div>
-    <input id="search" type="search" placeholder="Search songs" aria-label="Search songs"></header>
+    <input id="search" type="search" placeholder="Search songs" aria-label="Search songs"><p id="said" role="status"></p></header>
     <a class="item plain" href="#/live-import/${encodeURIComponent(setId)}">Import a new song</a>
-    <ul class="list" id="list"></ul><p id="said" role="status"></p>`);
+    <ul class="list" id="list"></ul>`);
   const search = document.getElementById("search");
   const list = () => {
     const box = document.getElementById("list");
@@ -1001,7 +1001,7 @@ async function showAdd(setId) {
     open = "";
     const added = setlists.add(setId, { id, title: song.title, key, ...(song.imported && { imported: true }) });
     if (added === "there") return mark(id, "Added");
-    if (added === "failed") { list(); return say("said", setlists.get(setId) ? storageFull : "This setlist was deleted on another device."); }
+    if (added === "failed") { list(); refocus(); return say("said", setlists.get(setId) ? storageFull : "This setlist was deleted on another device."); }
     mark(id, "Adding…");
     refocus();
     let ready = !!await db.get(id);
