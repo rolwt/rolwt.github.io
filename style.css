@@ -113,7 +113,7 @@ ol.list { padding: 0; }
 .keyed > button { font-weight: 700; }
 .keypick { display: grid; grid-template-columns: repeat(6, minmax(0, 104px)); gap: 4px; flex-basis: 100%; margin-bottom: 8px; }
 .keypick button { min-width: 0; padding: 0; }
-#list [aria-expanded="true"], #rows [aria-expanded="true"] { border-color: var(--text); }
+#rows [aria-expanded="true"] { border-color: var(--text); }
 button.danger { display: block; width: 100%; margin-top: 24px; background: transparent; border-color: var(--danger); color: var(--danger); }
 .edit { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .edit .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }

@@ -973,11 +973,9 @@ async function showAdd(setId) {
   const imports = (await db.all()).filter((s) => s.imported);
   if (route()[0] !== "live-add") return;
   const songs = [...titles(), ...imports.map((s) => ({ id: s.id, title: s.title, imported: true }))].sort((a, b) => a.title.localeCompare(b.title));
-  const marks = new Map(set.songs.map((s) => [s.id, s.key ? "Added in " + s.key : "Added"]));
-  let open = ""; // the song whose key buttons are showing
+  const marks = new Map(set.songs.map((s) => [s.id, "Added"]));
   screen(`<header><div class="bar"><a class="back" href="#/live/${encodeURIComponent(setId)}" aria-label="Back to the setlist">${LEFT}</a><h1>Add song</h1>${themeButton}</div>
     <input id="search" type="search" placeholder="Search songs" aria-label="Search songs"><p id="said" role="status"></p></header>
-    <p class="small">Tap a song, then the singer's key.</p>
     <a class="item plain" href="#/live-import/${encodeURIComponent(setId)}">Import a new song</a>
     <ul class="list" id="list"></ul>`);
   const search = document.getElementById("search");
@@ -985,29 +983,26 @@ async function showAdd(setId) {
     const box = document.getElementById("list");
     if (!box) return; // left this screen while a song was saving
     box.innerHTML = songs.filter((s) => matches(s.title, search.value)).map((s) =>
-      `<li><button type="button" class="item" data-song="${esc(s.id)}"${marks.has(s.id) ? "" : ` aria-expanded="${open === s.id}"`}>${esc(s.title)}<span class="small mark">${/^Added(?! ·)/.test(marks.get(s.id)) ? `${CHECK} ` : ""}${esc(marks.get(s.id) ?? (s.imported ? "Imported" : ""))}</span></button>${open === s.id ? keyButtons() : ""}</li>`).join("")
+      `<li><button type="button" class="item" data-song="${esc(s.id)}">${esc(s.title)}<span class="small mark">${/^Added(?! ·)/.test(marks.get(s.id)) ? `${CHECK} ` : ""}${esc(marks.get(s.id) ?? (s.imported ? "Imported" : ""))}</span></button></li>`).join("")
       || `<li>${songs.length ? "No songs match." : "No songs yet."}</li>`;
   };
   const mark = (id, text) => { marks.set(id, text); list(); };
   list();
   search.addEventListener("input", list);
   on("list", "click", async (e) => {
-    const key = e.target.closest("[data-pick]")?.dataset.pick;
-    const id = key ? open : e.target.closest("[data-song]")?.dataset.song;
+    const id = e.target.closest("[data-song]")?.dataset.song;
     const song = songs.find((s) => s.id === id);
     if (!song || marks.has(id)) return;
     const refocus = () => [...document.querySelectorAll("#list [data-song]")].find((x) => x.dataset.song === id)?.focus();
-    // The first tap shows the keys; the song is added only with one.
-    if (!key) { open = open === id ? "" : id; list(); return refocus(); }
-    open = "";
-    const added = setlists.add(setId, { id, title: song.title, key, ...(song.imported && { imported: true }) });
+    // The singer's key is set later, on the setlist page.
+    const added = setlists.add(setId, { id, title: song.title, ...(song.imported && { imported: true }) });
     if (added === "there") return mark(id, "Added");
-    if (added === "failed") { list(); refocus(); return say("said", setlists.get(setId) ? storageFull : "This setlist was deleted on another device."); }
+    if (added === "failed") { return say("said", setlists.get(setId) ? storageFull : "This setlist was deleted on another device."); }
     mark(id, "Adding…");
     refocus();
     let ready = !!await db.get(id);
     if (!ready && !song.imported && isCurrent(set)) { await getSong(id); ready = !!await db.get(id); }
-    mark(id, ready || !isCurrent(set) ? "Added in " + key : "Added · not saved yet");
+    mark(id, ready || !isCurrent(set) ? "Added" : "Added · not saved yet");
   });
 }
 
@@ -1024,20 +1019,19 @@ function showImport(setId) {
     <div class="small">${step}</div></header>`;
   const typed = { pasted: "", title: "", key: "" };
   const box = 'class="chart" spellcheck="false" autocapitalize="off" autocorrect="off"';
-  const save = async (extra, key) => {
-    const buttons = [...main.querySelectorAll("[data-pick]")];
-    const busy = (on) => { for (const b of buttons) b.disabled = on; };
-    busy(true);
+  const save = async (extra) => {
+    const button = document.getElementById("addimport");
+    button.disabled = true;
     const song = { id: "import-" + crypto.randomUUID(), title: typed.title.trim(), version: "", imported: true, ...extra };
     let ok = false;
     try {
       const db = await dbReady;
       await db.put(song);
-      ok = setlists.add(setId, { id: song.id, title: song.title, imported: true, ...(key && { key }) }) === "added";
+      ok = setlists.add(setId, { id: song.id, title: song.title, imported: true }) === "added";
       if (!ok) await db.remove(song.id);
     } catch (err) { console.warn(err); }
     if (ok) return void (location.hash = "#/live/" + setId);
-    busy(false);
+    button.disabled = false;
     say("said", setlists.get(setId) ? "Not saved. This phone's storage may be full." : "This setlist was deleted on another device. Copy your text before leaving.");
   };
   const paste = () => {
@@ -1065,14 +1059,11 @@ function showImport(setId) {
     screen(`${header("Step 2 of 2")}<form id="two" class="stack">${warning ? `<p class="warn">${esc(warning)}</p>` : ""}
       <label for="preview">${esc(typed.title.trim())}</label><p class="small">Check it and fix anything. Keep chords above their words.</p>
       <textarea id="preview" ${box}></textarea>
-      <p>Tap the singer's key to add it.</p>${keyButtons()}<button type="button" id="backstep">Back</button><p id="said" role="status"></p></form>`);
+      <button class="main" id="addimport">Add to setlist</button><button type="button" id="backstep">Back</button><p id="said" role="status"></p></form>`);
     const preview = document.getElementById("preview");
     preview.value = text;
     on("backstep", "click", () => { if (preview.value === text || confirm("Go back? Your changes to the preview are lost.")) paste(); });
-    on("two", "click", (e) => {
-      const key = e.target.closest("[data-pick]")?.dataset.pick;
-      if (key) save({ html: previewToHtml(preview.value) }, key);
-    });
+    on("two", "submit", (e) => { e.preventDefault(); save({ html: previewToHtml(preview.value) }); });
   };
   paste();
 }
