@@ -10,7 +10,7 @@ import { alertState } from "./alerts.js";
 import { createWakeLock } from "./wake-lock.js";
 import { tempo, tempoOf, lampLit, createMetronome, TIMES, SPLITS, STOPS, startLevels, readBar, barToSave } from "./metronome.js";
 import { createTorch } from "./torch.js";
-import { KEYS, toLetters } from "./letters.js";
+import { KEYS, toLetters, setlistKeyLine } from "./letters.js";
 import { toPreview, previewToHtml } from "./import-song.js";
 
 const REFUSED = "This password no longer works. Ask the song owner for yours. Your saved songs still work.";
@@ -456,7 +456,7 @@ function drawSong() {
   const view = prefs.get("view", "both");
   const letters = prefs.get("letters") === "on";
   const major = KEYS.includes(song.key) ? song.key : "";
-  const key = openSong.gig || prefs.get("key:" + id, major);
+  const key = openSong.setId ? openSong.gig : prefs.get("key:" + id, major); // a setlist never falls back to the chart's key
   const body = document.getElementById("song");
   body.className = "view-" + view;
   body.innerHTML = renderSong(song, view, letters && key ? (c) => toLetters(c, key) : undefined);
@@ -470,7 +470,7 @@ function drawSong() {
   document.getElementById("sizenow").textContent = "Text size " + size;
   for (const b of main.querySelectorAll("[data-letters]")) b.setAttribute("aria-pressed", (b.dataset.letters === "on") === letters);
   for (const b of main.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", b.dataset.key === key);
-  document.getElementById("keys").hidden = !letters;
+  document.getElementById("keys").hidden = !letters || !!openSong.setId;
   fitHeader(true);
 }
 
@@ -548,7 +548,7 @@ async function showSong(id, setId) {
   open(song);
   const { button, below } = beatParts();
   const written = tempo(song.bpm) === null ? song.keyLine : song.keyLine.replace(/\s*\d+(\.\d+)?\s*bpm/i, "");
-  const keyed = !gig ? written : song.key ? written.replace(/(key\s*:\s*)[A-G][b#♭♯]?m?/i, `$1${gig}`) : [`Key: ${gig}`, written].filter(Boolean).join(" ");
+  const keyed = setId ? setlistKeyLine(written, gig) : written;
   const line = [place, keyed].filter(Boolean).join(" · ");
   const sub = song.subtitle ? `<span class="sub">${line ? " · " : ""}${esc(song.subtitle)}</span>` : "";
   screen(`<div id="band" aria-hidden="true" hidden></div><header class="songhead${stage}"><div class="bar">${back}<h1>${esc(song.title)}</h1>
@@ -593,14 +593,7 @@ main.addEventListener("click", (e) => {
   if (view) prefs.set("view", view);
   if (size) prefs.set("size", size);
   if (letters) prefs.set("letters", letters);
-  // In a setlist with its own key, picking another changes that setlist's key.
-  if (key && openSong.gig) {
-    if (setlists.setKey(openSong.setId, openSong.id, key)) {
-      const head = main.querySelector("header .small");
-      head.firstChild.textContent = head.firstChild.textContent.replace(`Key: ${openSong.gig}`, `Key: ${key}`);
-      openSong.gig = key;
-    }
-  } else if (key) prefs.set("key:" + openSong.id, key);
+  if (key) prefs.set("key:" + openSong.id, key);
   applyLook();
   drawSong();
   if (scrolled && top) main.querySelector(`#song section[data-i="${top.dataset.i}"]`)?.scrollIntoView();

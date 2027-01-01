@@ -59,3 +59,10 @@ export function toNumbers(text, key) {
   return text.replace(/[^\s()|,\-–—]+/g, (token) =>
     isLetterChord(token) && !/^N/.test(token) ? token.split("/").map((p, i) => number(p, key, i > 0)).join("/") : token);
 }
+
+// A setlist shows the singer's key, or none: never the one the chart was written in.
+export function setlistKeyLine(keyLine, key) {
+  const written = /(key\s*:\s*)[A-G][b#♭♯]?m?/i;
+  if (!key) return keyLine.replace(written, "").replace(/\s+/g, " ").trim();
+  return written.test(keyLine) ? keyLine.replace(written, `$1${key}`) : [`Key: ${key}`, keyLine].filter(Boolean).join(" ");
+}
